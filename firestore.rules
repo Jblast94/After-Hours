@@ -1,0 +1,282 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Primitive Helpers (Zero-Trust & Denial-of-Wallet Ordered)
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidVoice(voice) {
+      return voice in ['Kore', 'Charon', 'Zephyr', 'Puck', 'Fenrir'];
+    }
+
+    function isValidTimeOfDay(tod) {
+      return tod in ['morning', 'afternoon', 'dusk', 'night', 'late_night'];
+    }
+
+    function isValidGauge(n) {
+      return n is int && n >= 0 && n <= 100;
+    }
+
+    function isValidTagList(tags) {
+      return tags is list &&
+        tags.size() <= 8 &&
+        (tags.size() == 0 || (tags[0] is string && tags[0].size() <= 40));
+    }
+
+    function isValidJournalList(entries) {
+      return entries is list &&
+        entries.size() <= 40 &&
+        (entries.size() == 0 || (
+          entries[0] is map &&
+          entries[0].keys().hasAll(['id', 'text', 'createdAt']) &&
+          entries[0].keys().hasOnly(['id', 'text', 'createdAt']) &&
+          entries[0].id is string && entries[0].id.size() <= 64 &&
+          entries[0].text is string && entries[0].text.size() <= 300 &&
+          entries[0].createdAt is string && entries[0].createdAt.size() <= 64
+        ));
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['userId', 'displayName', 'preferredVoice', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'displayName', 'preferredVoice', 'driveFolderId', 'createdAt', 'updatedAt']) &&
+        data.userId is string && data.userId == userId && data.userId == request.auth.uid && isValidId(data.userId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.preferredVoice is string && isValidVoice(data.preferredVoice) &&
+        (!('driveFolderId' in data) || (data.driveFolderId is string && data.driveFolderId.size() <= 200)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCharacterCard(data, userId, characterId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'tagline', 'role', 'personality', 'description',
+          'scenario', 'firstMessage', 'systemPrompt', 'voiceName', 'avatarUrl',
+          'sourceFormat', 'tags', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'tagline', 'role', 'personality', 'description',
+          'scenario', 'firstMessage', 'systemPrompt', 'voiceName', 'avatarUrl',
+          'sourceFormat', 'tags', 'driveFileId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == characterId && isValidId(data.id) &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.tagline is string && data.tagline.size() <= 160 &&
+        data.role is string && data.role.size() <= 100 &&
+        data.personality is string && data.personality.size() <= 1200 &&
+        data.description is string && data.description.size() <= 2400 &&
+        data.scenario is string && data.scenario.size() <= 1600 &&
+        data.firstMessage is string && data.firstMessage.size() <= 1200 &&
+        data.systemPrompt is string && data.systemPrompt.size() <= 2400 &&
+        data.voiceName is string && isValidVoice(data.voiceName) &&
+        data.avatarUrl is string && data.avatarUrl.size() <= 250000 &&
+        data.sourceFormat is string && data.sourceFormat in ['preconfigured', 'png_v2', 'json', 'custom'] &&
+        isValidTagList(data.tags) &&
+        (!('driveFileId' in data) || (data.driveFileId is string && data.driveFileId.size() <= 200)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCampaign(data, userId, campaignId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'title', 'status', 'protagonistName', 'protagonistRole',
+          'protagonistPremise', 'activeCharacterId', 'sceneId', 'sceneTitle',
+          'sceneLocation', 'sceneTimeOfDay', 'sceneMood', 'trust', 'warmth',
+          'tension', 'summary', 'journal', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'title', 'status', 'protagonistName', 'protagonistRole',
+          'protagonistPremise', 'activeCharacterId', 'sceneId', 'sceneTitle',
+          'sceneLocation', 'sceneTimeOfDay', 'sceneMood', 'trust', 'warmth',
+          'tension', 'summary', 'journal', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == campaignId && isValidId(data.id) &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.status is string && data.status in ['active', 'archived'] &&
+        data.protagonistName is string && data.protagonistName.size() >= 1 && data.protagonistName.size() <= 80 &&
+        data.protagonistRole is string && data.protagonistRole.size() <= 140 &&
+        data.protagonistPremise is string && data.protagonistPremise.size() <= 1200 &&
+        data.activeCharacterId is string && isValidId(data.activeCharacterId) &&
+        data.sceneId is string && data.sceneId.size() >= 1 && data.sceneId.size() <= 80 && isValidId(data.sceneId) &&
+        data.sceneTitle is string && data.sceneTitle.size() <= 120 &&
+        data.sceneLocation is string && data.sceneLocation.size() <= 160 &&
+        data.sceneTimeOfDay is string && isValidTimeOfDay(data.sceneTimeOfDay) &&
+        data.sceneMood is string && data.sceneMood.size() <= 120 &&
+        isValidGauge(data.trust) &&
+        isValidGauge(data.warmth) &&
+        isValidGauge(data.tension) &&
+        data.summary is string && data.summary.size() <= 2000 &&
+        isValidJournalList(data.journal) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDialogueMessage(data, userId, campaignId, messageId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'campaignId', 'speaker', 'speakerName',
+          'characterId', 'modality', 'content', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'campaignId', 'speaker', 'speakerName',
+          'characterId', 'modality', 'content', 'createdAt'
+        ]) &&
+        data.id is string && data.id == messageId && isValidId(data.id) &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId) &&
+        data.campaignId is string && data.campaignId == campaignId && isValidId(data.campaignId) &&
+        data.speaker is string && data.speaker in ['user', 'character', 'director'] &&
+        data.speakerName is string && data.speakerName.size() >= 1 && data.speakerName.size() <= 80 &&
+        data.characterId is string && isValidId(data.characterId) &&
+        data.modality is string && data.modality in ['voice', 'text', 'command'] &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 4000 &&
+        data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidUserProfile(incoming(), userId) &&
+        isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredVoice', 'driveFolderId', 'updatedAt'])
+        );
+      allow delete: if false;
+
+      match /characters/{characterId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(characterId) && isOwner(userId);
+        allow list: if isSignedIn() && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(characterId) &&
+          isValidCharacterCard(incoming(), userId, characterId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isValidCharacterCard(incoming(), userId, characterId) &&
+          isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(characterId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)) && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'tagline', 'role', 'personality', 'description',
+              'scenario', 'firstMessage', 'systemPrompt', 'voiceName',
+              'avatarUrl', 'tags', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['driveFileId', 'updatedAt'])
+          );
+        allow delete: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(characterId) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      match /campaigns/{campaignId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(campaignId) && isOwner(userId);
+        allow list: if isSignedIn() && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(campaignId) &&
+          isValidCampaign(incoming(), userId, campaignId) &&
+          incoming().status == 'active' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isValidCampaign(incoming(), userId, campaignId) &&
+          isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(campaignId) &&
+          existing().status != 'archived' &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)) && (
+            (incoming().status == 'active' && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'protagonistName', 'protagonistRole', 'protagonistPremise',
+              'activeCharacterId', 'sceneId', 'sceneTitle', 'sceneLocation',
+              'sceneTimeOfDay', 'sceneMood', 'trust', 'warmth', 'tension',
+              'summary', 'journal', 'updatedAt'
+            ])) ||
+            (incoming().status == 'archived' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'summary', 'updatedAt']))
+          );
+        allow delete: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(campaignId) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        match /messages/{messageId} {
+          allow get: if isSignedIn() && isValidId(userId) && isValidId(campaignId) && isValidId(messageId) && isOwner(userId);
+          allow list: if isSignedIn() && isOwner(userId) &&
+            resource.data.ownerId == request.auth.uid &&
+            resource.data.campaignId == campaignId;
+          allow create: if isVerifiedOwner(userId) &&
+            isValidId(userId) &&
+            isValidId(campaignId) &&
+            isValidId(messageId) &&
+            isValidDialogueMessage(incoming(), userId, campaignId, messageId) &&
+            incoming().createdAt == request.time &&
+            exists(/databases/$(database)/documents/users/$(userId)/campaigns/$(campaignId)) &&
+            get(/databases/$(database)/documents/users/$(userId)/campaigns/$(campaignId)).data.ownerId == request.auth.uid &&
+            get(/databases/$(database)/documents/users/$(userId)/campaigns/$(campaignId)).data.status != 'archived';
+          allow update: if false;
+          allow delete: if isVerifiedOwner(userId) &&
+            isValidId(userId) &&
+            isValidId(campaignId) &&
+            isValidId(messageId) &&
+            exists(/databases/$(database)/documents/users/$(userId)/campaigns/$(campaignId));
+        }
+      }
+    }
+  }
+}

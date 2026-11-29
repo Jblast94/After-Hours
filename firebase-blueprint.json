@@ -1,0 +1,322 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated player profile and voice/backup preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "preferredVoice": {
+          "type": "string",
+          "enum": ["Kore", "Charon", "Zephyr", "Puck", "Fenrir"]
+        },
+        "driveFolderId": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "displayName", "preferredVoice", "createdAt", "updatedAt"]
+    },
+    "CharacterCard": {
+      "title": "CharacterCard",
+      "description": "Preconfigured, custom, or imported PNG V2/JSON realistic AI character card.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "personality": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2400
+        },
+        "scenario": {
+          "type": "string",
+          "maxLength": 1600
+        },
+        "firstMessage": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "systemPrompt": {
+          "type": "string",
+          "maxLength": 2400
+        },
+        "voiceName": {
+          "type": "string",
+          "enum": ["Kore", "Charon", "Zephyr", "Puck", "Fenrir"]
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "sourceFormat": {
+          "type": "string",
+          "enum": ["preconfigured", "png_v2", "json", "custom"]
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 8 concise trait or setting tags."
+        },
+        "driveFileId": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "tagline",
+        "role",
+        "personality",
+        "description",
+        "scenario",
+        "firstMessage",
+        "systemPrompt",
+        "voiceName",
+        "avatarUrl",
+        "sourceFormat",
+        "tags",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Campaign": {
+      "title": "Campaign",
+      "description": "Active or archived narrative role-play session including protagonist, scene, relationship gauges, and journal beats.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"]
+        },
+        "protagonistName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "protagonistRole": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "protagonistPremise": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "activeCharacterId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sceneId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sceneTitle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "sceneLocation": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "sceneTimeOfDay": {
+          "type": "string",
+          "enum": ["morning", "afternoon", "dusk", "night", "late_night"]
+        },
+        "sceneMood": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "trust": {
+          "type": "integer"
+        },
+        "warmth": {
+          "type": "integer"
+        },
+        "tension": {
+          "type": "integer"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "journal": {
+          "type": "array",
+          "description": "Bounded list of up to 40 concise story journal entries."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "status",
+        "protagonistName",
+        "protagonistRole",
+        "protagonistPremise",
+        "activeCharacterId",
+        "sceneId",
+        "sceneTitle",
+        "sceneLocation",
+        "sceneTimeOfDay",
+        "sceneMood",
+        "trust",
+        "warmth",
+        "tension",
+        "summary",
+        "journal",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DialogueMessage": {
+      "title": "DialogueMessage",
+      "description": "Individual spoken, typed, or voice-command turn inside a campaign subcollection.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "campaignId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "speaker": {
+          "type": "string",
+          "enum": ["user", "character", "director"]
+        },
+        "speakerName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "characterId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "modality": {
+          "type": "string",
+          "enum": ["voice", "text", "command"]
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "campaignId",
+        "speaker",
+        "speakerName",
+        "characterId",
+        "modality",
+        "content",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile document storing display name and backup preferences."
+    },
+    "/users/{userId}/characters/{characterId}": {
+      "schema": { "$ref": "#/entities/CharacterCard" },
+      "description": "Owner-only library of custom and imported character cards."
+    },
+    "/users/{userId}/campaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/Campaign" },
+      "description": "Owner-only role-play campaigns with scene, relationship gauges, and journal."
+    },
+    "/users/{userId}/campaigns/{campaignId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DialogueMessage" },
+      "description": "Owner-only subcollection of ordered dialogue turns for a campaign."
+    }
+  }
+}

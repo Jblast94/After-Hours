@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
-  "requestFramePermissions": [],
+  "name": "After Hours",
+  "description": "A realistic contemporary drama role-play game with live voice, webcam video, natural voice commands, an AI Story Architect, PNG V2/JSON character card import, Firebase cloud sync, and Google Drive backup.",
+  "requestFramePermissions": ["microphone", "camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
