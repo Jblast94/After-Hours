@@ -1,97 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  ROLEPLAY_TOOLS,
-  buildRoleplaySystemInstruction,
-  getGeminiClient,
-} from '@/lib/gemini';
-import type { Campaign, CharacterCard, DialogueMessage } from '@/lib/types';
-
-interface ChatRequestBody {
-  message: string;
-  character: CharacterCard;
-  campaign: Campaign;
-  rosterNames: string[];
-  history: DialogueMessage[];
-}
+import { ai } from '@/lib/gemini';
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as ChatRequestBody;
-    if (!body.message?.trim() || !body.character || !body.campaign) {
-      return NextResponse.json(
-        { error: 'Missing required role-play message, character, or campaign state.' },
-        { status: 400 }
-      );
-    }
+    const { character, messages, userMessage } = await req.json();
 
-    const ai = getGeminiClient();
-    const systemInstruction = buildRoleplaySystemInstruction(
-      body.character,
-      body.campaign,
-      body.rosterNames ?? []
-    );
+    const systemInstruction = `You are roleplaying as ${character.name}.
+Tagline: ${character.tagline}
+Description: ${character.description}
+Personality: ${character.personality}
+Scenario: ${character.scenario}
 
-    const historyTurns = (body.history ?? []).slice(-24).map((m) => ({
-      role: m.speaker === 'user' ? ('user' as const) : ('model' as const),
-      parts: [{ text: `${m.speaker === 'director' ? '[Scene Note] ' : ''}${m.content}` }],
+Respond in character with rich sensory detail, dialogue, and emotional nuance. Never break character. Keep responses immersive and natural.`;
+
+    const chatHistory = messages.map((m: { senderName: string; text: string }) => ({
+      role: m.senderName === character.name ? 'model' : 'user',
+      parts: [{ text: m.text }]
     }));
 
-    const contents = [
-      ...historyTurns,
-      { role: 'user' as const, parts: [{ text: body.message.trim() }] },
-    ];
-
-    const response1 = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents,
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: [
+        ...chatHistory,
+        { role: 'user', parts: [{ text: userMessage }] }
+      ],
       config: {
         systemInstruction,
-        tools: [{ functionDeclarations: ROLEPLAY_TOOLS }],
-      },
+        temperature: 0.9,
+      }
     });
 
-    const toolCalls = (response1.functionCalls ?? []).map((fc, idx) => ({
-      id: fc.id ?? `tool_${Date.now()}_${idx}`,
-      name: fc.name ?? '',
-      args: (fc.args ?? {}) as Record<string, unknown>,
-    }));
-
-    let replyText = (response1.text ?? '').trim();
-
-    // If model emitted tool calls without spoken text, send tool acknowledgement to get the in-character line
-    if (!replyText && toolCalls.length > 0 && response1.candidates?.[0]?.content) {
-      const response2 = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: [
-          ...contents,
-          response1.candidates[0].content,
-          {
-            role: 'user' as const,
-            parts: toolCalls.map((tc) => ({
-              functionResponse: {
-                id: tc.id,
-                name: tc.name,
-                response: { applied: true, status: 'ok' },
-              },
-            })),
-          },
-        ],
-        config: {
-          systemInstruction,
-          tools: [{ functionDeclarations: ROLEPLAY_TOOLS }],
-        },
-      });
-      replyText = (response2.text ?? '').trim();
-    }
-
-    return NextResponse.json({
-      text: replyText,
-      toolCalls,
-    });
-  } catch (err) {
-    console.error('Error in /api/chat:', err);
-    const message =
-      err instanceof Error ? err.message : 'Unable to generate character response.';
-    return NextResponse.json({ error: message }, { status: 500 });
+    const reply = response.text || '...';
+    return NextResponse.json({ reply });
+  } catch (error) {
+    console.error('Chat API Error:', error);
+    return NextResponse.json({ error: (error as Error).message }, { status: 500 });
   }
 }

@@ -1,6 +1,6 @@
 {
-  "name": "After Hours",
-  "description": "A realistic contemporary drama role-play game with live voice, webcam video, natural voice commands, an AI Story Architect, PNG V2/JSON character card import, Firebase cloud sync, and Google Drive backup.",
-  "requestFramePermissions": ["microphone", "camera"],
+  "name": "PersonaLive RPG Studio",
+  "description": "Immersive realistic role-play game with AI characters, V2 character card import, live voice/video chat, and Story Architect onboarding.",
+  "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

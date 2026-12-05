@@ -1,46 +1,58 @@
 'use client';
 
-interface GoogleSignInButtonProps {
-  onClick: () => void;
-  disabled?: boolean;
-  label?: string;
-  className?: string;
+import { useState } from 'react';
+import { signInWithGoogle, logOutUser, User } from '@/lib/firebase';
+import { sfx } from '@/lib/sfx';
+import { User as UserIcon, LogOut, Cloud } from 'lucide-react';
+
+interface Props {
+  user: User | null;
+  onUserChange: (user: User | null) => void;
 }
 
-export function GoogleSignInButton({
-  onClick,
-  disabled = false,
-  label = 'Sign in with Google',
-  className = '',
-}: GoogleSignInButtonProps) {
+export function GoogleSignInButton({ user, onUserChange }: Props) {
+  const [loading, setLoading] = useState(false);
+
+  const handleLogin = async () => {
+    sfx.playClick();
+    setLoading(true);
+    try {
+      const u = await signInWithGoogle();
+      onUserChange(u);
+      sfx.playChime();
+    } catch (err) {
+      console.error('Login error:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    sfx.playClick();
+    await logOutUser();
+    onUserChange(null);
+  };
+
+  if (user) {
+    return (
+      <div className="flex items-center gap-3 bg-zinc-900/80 border border-zinc-800 px-4 py-2 rounded-full backdrop-blur-md">
+        <img src={user.photoURL || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200'} alt={user.displayName || 'User'} className="w-7 h-7 rounded-full object-cover border border-rose-500/40" />
+        <span className="text-sm font-medium text-zinc-200 hidden sm:inline">{user.displayName || 'Traveler'}</span>
+        <button onClick={handleLogout} className="text-zinc-400 hover:text-rose-400 transition ml-2" title="Sign out">
+          <LogOut className="w-4 h-4" />
+        </button>
+      </div>
+    );
+  }
+
   return (
     <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`gsi-material-button ${className}`}
+      onClick={handleLogin}
+      disabled={loading}
+      className="flex items-center gap-2 bg-gradient-to-r from-rose-600 to-indigo-600 hover:from-rose-500 hover:to-indigo-500 text-white px-5 py-2.5 rounded-full font-medium shadow-lg shadow-rose-900/30 transition transform active:scale-95 disabled:opacity-50"
     >
-      <span className="gsi-material-button-icon" aria-hidden="true">
-        <svg viewBox="0 0 48 48" className="w-full h-full block">
-          <path
-            fill="#EA4335"
-            d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-          />
-          <path
-            fill="#4285F4"
-            d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-          />
-          <path
-            fill="#FBBC05"
-            d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-          />
-          <path
-            fill="#34A853"
-            d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-          />
-        </svg>
-      </span>
-      <span className="whitespace-nowrap">{label}</span>
+      <Cloud className="w-4 h-4" />
+      <span>{loading ? 'Connecting...' : 'Sign in for Cloud Sync'}</span>
     </button>
   );
 }

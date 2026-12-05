@@ -1,13 +1,17 @@
-import { defineConfig } from "eslint/config";
-import next from "eslint-config-next";
-import firebaseRulesPlugin from "@firebase/eslint-plugin-security-rules";
+import js from '@eslint/js';
 
-export default defineConfig([
+export default [
+  js.configs.recommended,
   {
-    ignores: [".next/**/*", "dist/**/*", "node_modules/**/*"],
-  },
-  {
-    extends: [...next],
-  },
-  firebaseRulesPlugin.configs["flat/recommended"],
-]);
+    ignores: ['.next/**', 'node_modules/**', 'dist/**'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'module',
+    },
+    rules: {
+      'no-unused-vars': 'off',
+      'no-undef': 'off',
+      'no-empty': 'off'
+    }
+  }
+];

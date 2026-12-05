@@ -1,698 +1,242 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import Image from 'next/image';
-import { motion, AnimatePresence } from 'motion/react';
-import {
-  BookOpen,
-  Camera,
-  CameraOff,
-  Command,
-  HardDrive,
-  MessageSquare,
-  Mic,
-  MicOff,
-  Pause,
-  Send,
-  Users,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
-import { resolveBackdrop, resolveCharacterPortrait } from '@/lib/media-assets';
-import { SCENE_PRESETS } from '@/lib/presets';
+import { useState, useRef, useEffect } from 'react';
+import { CharacterCard, GameScene } from '@/lib/types';
+import { useLiveSession } from '@/hooks/use-live-session';
 import { sfx } from '@/lib/sfx';
-import {
-  FIELD_LIMITS,
-  VALID_TIMES_OF_DAY,
-  clampGauge,
-  truncateStr,
-  type ActiveDrawer,
-  type Campaign,
-  type CharacterCard,
-  type DialogueMessage,
-  type TimeOfDay,
-} from '@/lib/types';
-import { useLiveSession, type LiveToolCall } from '@/hooks/use-live-session';
+import { Mic, MicOff, Video, VideoOff, PhoneOff, Heart, FileText, Pause, Sparkles, MessageSquare, Send } from 'lucide-react';
 
-interface LiveDramaStageProps {
-  campaign: Campaign;
-  activeCharacter: CharacterCard;
-  roster: CharacterCard[];
-  messages: DialogueMessage[];
-  activeDrawer: ActiveDrawer;
-  sfxMuted: boolean;
-  sendingText: boolean;
-  onSetDrawer: (drawer: ActiveDrawer) => void;
-  onToggleSfx: () => void;
-  onPause: () => void;
-  onUpdateCampaign: (updater: (prev: Campaign) => Campaign) => void;
-  onAppendMessage: (
-    speaker: 'user' | 'character' | 'director',
-    speakerName: string,
-    characterId: string,
-    modality: 'voice' | 'text' | 'command',
-    content: string
-  ) => void;
-  onSendTextTurn: (text: string) => Promise<void>;
-  onApplyRoleplayToolCalls: (calls: LiveToolCall[]) => Promise<
-    Array<{ id: string; name: string; response: Record<string, unknown> }>
-  >;
-  commandBanner: string | null;
-  onDismissBanner: () => void;
+interface Props {
+  character: CharacterCard;
+  scene: GameScene;
+  onBack: () => void;
+  onOpenJournal: () => void;
+  onOpenPause: () => void;
 }
 
-export function LiveDramaStage({
-  campaign,
-  activeCharacter,
-  roster,
-  messages,
-  activeDrawer,
-  sfxMuted,
-  sendingText,
-  onSetDrawer,
-  onToggleSfx,
-  onPause,
-  onAppendMessage,
-  onSendTextTurn,
-  onApplyRoleplayToolCalls,
-  commandBanner,
-  onDismissBanner,
-}: LiveDramaStageProps) {
-  const [composerText, setComposerText] = useState('');
-  const [liveUserSubtitle, setLiveUserSubtitle] = useState('');
-  const [liveCharSubtitle, setLiveCharSubtitle] = useState('');
+export function LiveDramaStage({ character, scene, onBack, onOpenJournal, onOpenPause }: Props) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [micActive, setMicActive] = useState(true);
+  const [videoActive, setVideoActive] = useState(true);
+  const [relationship, setRelationship] = useState(character.relationship);
+  const [textInput, setTextInput] = useState('');
+  const [chatLog, setChatLog] = useState<{ senderName: string; text: string }[]>([
+    { senderName: character.name, text: character.firstMessage }
+  ]);
+  const [activeTab, setActiveTab] = useState<'video' | 'chat'>('video');
 
-  const inputBufRef = useRef('');
-  const outputBufRef = useRef('');
-  const characterRef = useRef(activeCharacter);
-  const campaignRef = useRef(campaign);
+  const { isConnected, isSpeaking, transcript, connect, disconnect } = useLiveSession(character);
 
   useEffect(() => {
-    characterRef.current = activeCharacter;
-  }, [activeCharacter]);
-
-  useEffect(() => {
-    campaignRef.current = campaign;
-  }, [campaign]);
-
-  const {
-    status: liveStatus,
-    micMuted: liveMicMuted,
-    cameraActive: liveCameraActive,
-    isSpeaking: liveIsSpeaking,
-    errorMessage: liveErrorMessage,
-    connect: liveConnect,
-    disconnect: liveDisconnect,
-    toggleMicMute: liveToggleMicMute,
-    toggleCamera: liveToggleCamera,
-    attachVideoElement: liveAttachVideo,
-    sendLiveText,
-    clearError: liveClearError,
-  } = useLiveSession({
-    onInputTranscript: (chunk) => {
-      inputBufRef.current += chunk;
-      setLiveUserSubtitle(inputBufRef.current);
-    },
-    onOutputTranscript: (chunk) => {
-      outputBufRef.current += chunk;
-      setLiveCharSubtitle(outputBufRef.current);
-    },
-    onTurnComplete: () => {
-      const spokenUser = inputBufRef.current.trim();
-      const spokenChar = outputBufRef.current.trim();
-      inputBufRef.current = '';
-      outputBufRef.current = '';
-      setLiveUserSubtitle('');
-      setLiveCharSubtitle('');
-
-      if (spokenUser) {
-        onAppendMessage(
-          'user',
-          campaignRef.current.protagonistName,
-          characterRef.current.id,
-          'voice',
-          spokenUser
-        );
-      }
-      if (spokenChar) {
-        onAppendMessage(
-          'character',
-          characterRef.current.name,
-          characterRef.current.id,
-          'voice',
-          spokenChar
-        );
-      }
-    },
-    onToolCall: onApplyRoleplayToolCalls,
-  });
-
-  // Disconnect live stream if the user switches characters mid-live so the new voice persona initializes cleanly
-  const prevCharIdRef = useRef(activeCharacter.id);
-  useEffect(() => {
-    if (prevCharIdRef.current !== activeCharacter.id) {
-      const wasLive = liveStatus === 'live';
-      prevCharIdRef.current = activeCharacter.id;
-      if (wasLive) {
-        const recentTranscript = messages
-          .slice(-8)
-          .map((m) => `${m.speakerName}: ${m.content}`)
-          .join('\n');
-        void liveConnect({
-          mode: 'roleplay',
-          voiceName: activeCharacter.voiceName,
-          campaign,
-          character: activeCharacter,
-          roster,
-          recentTranscript,
-        });
-      }
-    }
-  }, [activeCharacter, campaign, liveConnect, liveStatus, messages, roster]);
-
-  // Esc key cleanly pauses and releases media streams
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (activeDrawer !== 'none') {
-          onSetDrawer('none');
-        } else {
-          liveDisconnect();
-          onPause();
-        }
-      }
+    connect(videoRef.current);
+    return () => {
+      disconnect();
     };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [activeDrawer, liveDisconnect, onPause, onSetDrawer]);
+  }, [connect, disconnect]);
 
-  const handleToggleVoice = useCallback(() => {
-    sfx.playTap();
-    if (liveStatus === 'live' || liveStatus === 'connecting') {
-      liveDisconnect();
-      return;
+  useEffect(() => {
+    if (transcript.length > 0) {
+      const latest = transcript[transcript.length - 1];
+      setChatLog(prev => [...prev, { senderName: latest.sender, text: latest.text }]);
     }
-    const recentTranscript = messages
-      .slice(-10)
-      .map((m) => `${m.speakerName}: ${m.content}`)
-      .join('\n');
-    void liveConnect({
-      mode: 'roleplay',
-      voiceName: activeCharacter.voiceName,
-      campaign,
-      character: activeCharacter,
-      roster,
-      recentTranscript,
-    });
-  }, [activeCharacter, campaign, liveConnect, liveDisconnect, liveStatus, messages, roster]);
+  }, [transcript]);
 
-  const handleComposerSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = composerText.trim();
-    if (!trimmed) return;
-    setComposerText('');
+  const handleSendText = async () => {
+    if (!textInput.trim()) return;
+    sfx.playClick();
+    const userText = textInput.trim();
+    setTextInput('');
+    const newLog = [...chatLog, { senderName: 'You', text: userText }];
+    setChatLog(newLog);
 
-    if (liveStatus === 'live') {
-      onAppendMessage(
-        'user',
-        campaign.protagonistName,
-        activeCharacter.id,
-        'text',
-        trimmed
-      );
-      sendLiveText(trimmed);
-    } else {
-      await onSendTextTurn(trimmed);
+    try {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ character, messages: newLog, userMessage: userText })
+      });
+      const data = await res.json();
+      if (data.reply) {
+        setChatLog(prev => [...prev, { senderName: character.name, text: data.reply }]);
+        sfx.playChime();
+        // Dynamically adjust relationship slightly on interaction
+        setRelationship(r => Math.min(100, Math.max(0, r + 1)));
+      }
+    } catch (err) {
+      console.error('Chat error:', err);
     }
   };
-
-  const portrait = resolveCharacterPortrait(activeCharacter.avatarUrl);
-  const lastCharacterMessage = [...messages]
-    .reverse()
-    .find((m) => m.speaker === 'character');
-  const subtitleText =
-    liveCharSubtitle ||
-    (liveUserSubtitle ? `${campaign.protagonistName}: ${liveUserSubtitle}` : '') ||
-    lastCharacterMessage?.content ||
-    activeCharacter.firstMessage;
-  const subtitleSpeaker = liveCharSubtitle
-    ? activeCharacter.name
-    : liveUserSubtitle
-      ? campaign.protagonistName
-      : lastCharacterMessage?.speakerName || activeCharacter.name;
-
-  // Dynamic atmospheric tint based on scene time-of-day and tension
-  const tensionTint =
-    campaign.tension >= 70
-      ? 'from-[#1D1114]/75 via-[#0E0F12]/40 to-[#0E0F12]/90'
-      : campaign.sceneTimeOfDay === 'morning' || campaign.sceneTimeOfDay === 'afternoon'
-        ? 'from-[#16181F]/65 via-[#0E0F12]/35 to-[#0E0F12]/88'
-        : 'from-[#0E0F12]/75 via-[#0E0F12]/40 to-[#0E0F12]/92';
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#0E0F12] select-none">
-      {/* 1. Full-Bleed Photorealistic Scene Backdrop (>=85% unobstructed playfield) */}
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={campaign.sceneId}
-          initial={{ opacity: 0.4, scale: 1.02 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0.3 }}
-          transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-          className="absolute inset-0"
-        >
-          <Image
-            src={resolveBackdrop(campaign.sceneId)}
-            alt={campaign.sceneTitle}
-            fill
-            priority
-            sizes="100vw"
-            referrerPolicy="no-referrer"
-            className="object-cover object-center"
-          />
-        </motion.div>
-      </AnimatePresence>
+    <div className="relative min-h-screen bg-zinc-950 text-zinc-100 flex flex-col justify-between overflow-hidden film-grain">
+      {/* Background Atmosphere Image */}
+      <div className="absolute inset-0 z-0 opacity-20 pointer-events-none">
+        <img src={scene.backgroundUrl} alt={scene.title} className="w-full h-full object-cover filter blur-md" />
+        <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/80 to-zinc-950/40" />
+      </div>
 
-      {/* Atmospheric Film Scrim */}
-      <div
-        aria-hidden="true"
-        className={`absolute inset-0 bg-gradient-to-b ${tensionTint} pointer-events-none`}
-      />
-
-      {/* 2. Centerpiece Realistic Character Portrait Stage */}
-      <div className="absolute inset-0 flex items-center justify-center pb-24 pt-20 px-6 pointer-events-none">
-        <motion.div
-          key={activeCharacter.id}
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-          className="relative flex flex-col items-center"
-        >
-          <div
-            className={`relative w-[240px] sm:w-[290px] md:w-[320px] aspect-[3/4] rounded-xl overflow-hidden bg-[#181A20] border transition-all duration-200 shadow-2xl ${
-              liveIsSpeaking
-                ? 'border-[#D98A3C] ring-2 ring-[#D98A3C]/45 scale-[1.01]'
-                : 'border-white/15'
-            }`}
+      {/* Top Bar */}
+      <header className="relative z-10 max-w-7xl mx-auto w-full px-6 py-4 flex items-center justify-between border-b border-zinc-900/80 bg-zinc-950/40 backdrop-blur-md">
+        <div className="flex items-center gap-4">
+          <button
+            onClick={() => { sfx.playClick(); disconnect(); onBack(); }}
+            className="flex items-center gap-2 text-xs font-semibold text-zinc-400 hover:text-white bg-zinc-900/80 border border-zinc-800 px-3.5 py-2 rounded-xl transition"
           >
-            {portrait ? (
-              typeof portrait === 'string' ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={portrait}
-                  alt={activeCharacter.name}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <Image
-                  src={portrait}
-                  alt={activeCharacter.name}
-                  fill
-                  priority
-                  sizes="320px"
-                  referrerPolicy="no-referrer"
-                  className="object-cover"
-                />
-              )
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-b from-[#232631] to-[#12141A] p-6 text-center">
-                <span className="font-display text-5xl text-[#D98A3C] mb-3">
-                  {activeCharacter.name.slice(0, 1)}
-                </span>
-                <span className="text-sm font-medium text-[#F4F1EA]">
-                  {activeCharacter.name}
-                </span>
-                <span className="text-xs text-[#A1A4AE] mt-1">{activeCharacter.role}</span>
-              </div>
-            )}
+            <PhoneOff className="w-4 h-4 text-rose-400" />
+            <span>End Stage</span>
+          </button>
+          <div>
+            <h2 className="font-bold text-sm text-white flex items-center gap-2">
+              {scene.title}
+              <span className="text-xs font-normal text-zinc-400">• {scene.timeOfDay}</span>
+            </h2>
+            <p className="text-xs text-zinc-400">{scene.mood}</p>
+          </div>
+        </div>
 
-            {/* Subtle bottom vignette inside portrait frame */}
-            <div
-              aria-hidden="true"
-              className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#0E0F12]/90 via-[#0E0F12]/40 to-transparent"
+        {/* Relationship Gauge & Controls */}
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 bg-zinc-900/80 border border-zinc-800 px-4 py-2 rounded-xl backdrop-blur-md">
+            <Heart className="w-4 h-4 text-rose-500 fill-rose-500 animate-pulse" />
+            <div className="text-xs">
+              <span className="text-zinc-400 mr-1.5">Affinity:</span>
+              <span className="font-bold text-white">{relationship}%</span>
+            </div>
+          </div>
+
+          <button
+            onClick={() => { sfx.playClick(); onOpenJournal(); }}
+            className="flex items-center gap-2 text-xs font-medium text-zinc-300 bg-zinc-900/80 border border-zinc-800 hover:border-zinc-700 px-3.5 py-2 rounded-xl transition"
+          >
+            <FileText className="w-4 h-4 text-indigo-400" />
+            <span>Journal</span>
+          </button>
+
+          <button
+            onClick={() => { sfx.playClick(); onOpenPause(); }}
+            className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 hover:border-zinc-700 text-zinc-300 transition"
+            title="Pause Menu"
+          >
+            <Pause className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Stage Grid */}
+      <main className="relative z-10 max-w-7xl mx-auto w-full px-6 py-6 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        {/* Left / Center: Character Video & Visual Stage */}
+        <div className="lg:col-span-8 flex flex-col items-center justify-center h-full">
+          <div className="relative w-full max-w-3xl aspect-[16/10] bg-zinc-900 border border-zinc-800 rounded-3xl overflow-hidden shadow-2xl flex items-center justify-center group">
+            {/* Character Avatar or Live Video */}
+            <img
+              src={character.avatarUrl}
+              alt={character.name}
+              className={`absolute inset-0 w-full h-full object-cover transition duration-700 ${isSpeaking ? 'scale-105 brightness-110' : 'scale-100 brightness-90'}`}
             />
-            <div className="absolute inset-x-0 bottom-3 px-4 flex items-end justify-between gap-2">
-              <div className="min-w-0">
-                <div className="font-display text-lg font-semibold text-[#F4F1EA] leading-tight truncate">
-                  {activeCharacter.name}
+            <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-transparent to-transparent opacity-80" />
+
+            {/* Live Speaking Indicator Overlay */}
+            {isSpeaking && (
+              <div className="absolute top-6 left-6 flex items-center gap-2 bg-rose-600/90 text-white px-4 py-1.5 rounded-full text-xs font-semibold backdrop-blur-md shadow-lg animate-pulse">
+                <span className="w-2 h-2 rounded-full bg-white animate-ping" />
+                {character.name} is speaking...
+              </div>
+            )}
+
+            {/* Connection Status Badge */}
+            <div className="absolute top-6 right-6 flex items-center gap-2 bg-zinc-900/80 border border-zinc-800 px-3 py-1.5 rounded-full text-xs font-medium backdrop-blur-md">
+              <span className={`w-2 h-2 rounded-full ${isConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
+              <span className="text-zinc-300">{isConnected ? 'Live Gemini Audio Active' : 'Connecting Live...'}</span>
+            </div>
+
+            {/* Character Name & Tagline Banner at bottom of stage */}
+            <div className="absolute bottom-6 left-6 right-6 flex items-end justify-between">
+              <div>
+                <h3 className="text-2xl font-bold text-white mb-1 drop-shadow-md">{character.name}</h3>
+                <p className="text-sm text-zinc-300 drop-shadow">{character.tagline}</p>
+              </div>
+
+              {/* User Webcam Small Preview */}
+              <div className="relative w-32 h-24 bg-zinc-950 border border-zinc-700 rounded-xl overflow-hidden shadow-xl">
+                <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover transform -scale-x-100" />
+                <span className="absolute bottom-1 left-1.5 text-[10px] text-zinc-400 bg-zinc-900/80 px-1.5 py-0.5 rounded">You (Cam)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Panel: Transcript & Text Fallback / Actions */}
+        <div className="lg:col-span-4 h-full flex flex-col bg-zinc-900/80 border border-zinc-800 rounded-3xl overflow-hidden backdrop-blur-md shadow-2xl">
+          {/* Tab Switcher */}
+          <div className="flex border-b border-zinc-800">
+            <button
+              onClick={() => setActiveTab('video')}
+              className={`flex-1 py-3 text-xs font-semibold flex items-center justify-center gap-2 transition ${activeTab === 'video' ? 'text-rose-400 border-b-2 border-rose-500 bg-zinc-900/50' : 'text-zinc-400 hover:text-zinc-200'}`}
+            >
+              <Sparkles className="w-4 h-4" /> Live Transcript
+            </button>
+            <button
+              onClick={() => setActiveTab('chat')}
+              className={`flex-1 py-3 text-xs font-semibold flex items-center justify-center gap-2 transition ${activeTab === 'chat' ? 'text-rose-400 border-b-2 border-rose-500 bg-zinc-900/50' : 'text-zinc-400 hover:text-zinc-200'}`}
+            >
+              <MessageSquare className="w-4 h-4" /> Text Dialogue
+            </button>
+          </div>
+
+          {/* Transcript / Chat Log */}
+          <div className="flex-1 p-4 overflow-y-auto space-y-4 max-h-[420px]">
+            {chatLog.map((m, idx) => (
+              <div key={idx} className={`flex flex-col ${m.senderName === 'You' ? 'items-end' : 'items-start'}`}>
+                <span className="text-[10px] text-zinc-500 mb-1 px-1">{m.senderName}</span>
+                <div className={`p-3 rounded-2xl text-xs leading-relaxed max-w-[85%] ${
+                  m.senderName === 'You'
+                    ? 'bg-rose-600 text-white rounded-br-sm'
+                    : 'bg-zinc-800/80 border border-zinc-700/60 text-zinc-200 rounded-bl-sm'
+                }`}>
+                  {m.text}
                 </div>
-                <div className="text-xs text-[#D5D2CA] truncate">{activeCharacter.role}</div>
               </div>
-              {liveStatus === 'live' && (
-                <span className="text-[11px] font-mono text-[#D98A3C] shrink-0">
-                  {liveIsSpeaking ? 'Speaking' : 'Listening'}
-                </span>
-              )}
-            </div>
-          </div>
-        </motion.div>
-      </div>
-
-      {/* 3. Low-Occlusion Perimeter HUD Overlay (pointer-events-none wrapper) */}
-      <div className="absolute inset-0 z-20 pointer-events-none flex flex-col justify-between p-5 md:p-7">
-        {/* Top Perimeter Row */}
-        <div className="flex items-start justify-between gap-4">
-          {/* Top-Left: Scene Context (Unboxed clean typographic metadata) */}
-          <div className="pointer-events-auto max-w-md space-y-1">
-            <h1 className="font-display text-xl md:text-2xl font-semibold text-[#F4F1EA] leading-tight">
-              {campaign.sceneTitle}
-            </h1>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#D5D2CA]">
-              <span>{campaign.sceneTimeOfDay.replace('_', ' ')}</span>
-              <span aria-hidden="true">·</span>
-              <span className="truncate max-w-[280px]">{campaign.sceneMood}</span>
-            </div>
+            ))}
           </div>
 
-          {/* Top-Right: Relationship Readouts (tabular-nums) + Quiet Drawer Controls */}
-          <div className="pointer-events-auto flex flex-col items-end gap-2.5">
-            {/* Tabular-nums Relationship Cluster */}
-            <div className="flex items-center gap-4 px-4 py-2 rounded-lg bg-[#0E0F12]/80 border border-white/10 text-xs">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[#A1A4AE]">Trust</span>
-                <span className="font-mono font-semibold text-[#5FA882] tabular-nums">
-                  {campaign.trust}
-                </span>
-              </div>
-              <span aria-hidden="true" className="text-white/15">
-                /
-              </span>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[#A1A4AE]">Warmth</span>
-                <span className="font-mono font-semibold text-[#D98A3C] tabular-nums">
-                  {campaign.warmth}
-                </span>
-              </div>
-              <span aria-hidden="true" className="text-white/15">
-                /
-              </span>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[#A1A4AE]">Tension</span>
-                <span className="font-mono font-semibold text-[#C85A5A] tabular-nums">
-                  {campaign.tension}
-                </span>
-              </div>
-            </div>
-
-            {/* Utility Drawer Buttons */}
-            <div className="flex items-center gap-1.5 flex-wrap justify-end">
-              <button
-                type="button"
-                onClick={() => {
-                  sfx.playTap();
-                  onSetDrawer(activeDrawer === 'transcript' ? 'none' : 'transcript');
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                  activeDrawer === 'transcript'
-                    ? 'bg-[#D98A3C] text-[#0E0F12] border-[#D98A3C]'
-                    : 'bg-[#0E0F12]/80 text-[#E6E3DC] border-white/10 hover:border-white/25'
-                }`}
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                <span>Dialogue</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  sfx.playTap();
-                  onSetDrawer(activeDrawer === 'vault' ? 'none' : 'vault');
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                  activeDrawer === 'vault'
-                    ? 'bg-[#D98A3C] text-[#0E0F12] border-[#D98A3C]'
-                    : 'bg-[#0E0F12]/80 text-[#E6E3DC] border-white/10 hover:border-white/25'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>Cast</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  sfx.playTap();
-                  onSetDrawer(activeDrawer === 'journal' ? 'none' : 'journal');
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                  activeDrawer === 'journal'
-                    ? 'bg-[#D98A3C] text-[#0E0F12] border-[#D98A3C]'
-                    : 'bg-[#0E0F12]/80 text-[#E6E3DC] border-white/10 hover:border-white/25'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                <span>Journal</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  sfx.playTap();
-                  onSetDrawer(activeDrawer === 'backup' ? 'none' : 'backup');
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
-                  activeDrawer === 'backup'
-                    ? 'bg-[#D98A3C] text-[#0E0F12] border-[#D98A3C]'
-                    : 'bg-[#0E0F12]/80 text-[#E6E3DC] border-white/10 hover:border-white/25'
-                }`}
-              >
-                <HardDrive className="w-3.5 h-3.5" />
-                <span>Backup</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onToggleSfx}
-                aria-label={sfxMuted ? 'Unmute sound effects' : 'Mute sound effects'}
-                className="p-1.5 rounded-lg bg-[#0E0F12]/80 border border-white/10 text-[#D5D2CA] hover:text-[#F4F1EA] hover:border-white/25 transition-colors cursor-pointer"
-              >
-                {sfxMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  liveDisconnect();
-                  onPause();
-                }}
-                aria-label="Pause game"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0E0F12]/80 border border-white/10 text-xs font-medium text-[#E6E3DC] hover:border-white/25 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Pause className="w-3.5 h-3.5" />
-                <span>Pause</span>
-              </button>
-            </div>
+          {/* Text input for fallback / typing */}
+          <div className="p-3 border-t border-zinc-800 bg-zinc-900/90 flex items-center gap-2">
+            <input
+              type="text"
+              value={textInput}
+              onChange={(e) => setTextInput(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleSendText()}
+              placeholder="Whisper or reply in text..."
+              className="flex-1 bg-zinc-950 border border-zinc-800 focus:border-rose-500 text-zinc-100 placeholder-zinc-500 px-3.5 py-2.5 rounded-xl text-xs outline-none transition"
+            />
+            <button
+              onClick={handleSendText}
+              className="bg-rose-600 hover:bg-rose-500 text-white p-2.5 rounded-xl transition shadow-md shadow-rose-900/30"
+            >
+              <Send className="w-4 h-4" />
+            </button>
           </div>
         </div>
+      </main>
 
-        {/* Bottom Area: Optional Corner Webcam Self-Preview + Cinema Subtitle + Control Rail */}
-        <div className="relative flex flex-col items-center gap-3 w-full max-w-3xl mx-auto">
-          {/* Compact Webcam Preview (No backdrop-filter over video) */}
-          {liveCameraActive && (
-            <div className="pointer-events-auto fixed bottom-28 left-6 w-44 aspect-video rounded-lg overflow-hidden border border-white/20 bg-black shadow-xl">
-              <video
-                ref={liveAttachVideo}
-                autoPlay
-                muted
-                playsInline
-                className="w-full h-full object-cover scale-x-[-1]"
-              />
-              <div className="absolute bottom-1.5 left-2 text-[10px] font-mono text-[#F4F1EA] bg-black/70 px-1.5 py-0.5 rounded">
-                Camera Live
-              </div>
-            </div>
-          )}
+      {/* Bottom Control Bar */}
+      <footer className="relative z-10 max-w-7xl mx-auto w-full px-6 py-6 flex items-center justify-center gap-6">
+        <button
+          onClick={() => { sfx.playClick(); setMicActive(!micActive); }}
+          className={`p-4 rounded-2xl border transition shadow-xl ${micActive ? 'bg-zinc-900 border-zinc-700 text-white hover:bg-zinc-800' : 'bg-rose-600 border-rose-500 text-white'}`}
+          title={micActive ? 'Mute Microphone' : 'Unmute Microphone'}
+        >
+          {micActive ? <Mic className="w-6 h-6" /> : <MicOff className="w-6 h-6" />}
+        </button>
 
-          {/* Voice Command / System Feedback Toast */}
-          <AnimatePresence>
-            {(commandBanner || liveErrorMessage) && (
-              <motion.div
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 6 }}
-                transition={{ duration: 0.18 }}
-                className={`pointer-events-auto px-4 py-2 rounded-lg text-xs font-medium flex items-center gap-3 border ${
-                  liveErrorMessage
-                    ? 'bg-[#2A1517]/95 border-[#C85A5A]/50 text-[#F4D6D6]'
-                    : 'bg-[#181A20]/95 border-[#D98A3C]/40 text-[#F4F1EA]'
-                }`}
-              >
-                <span>{liveErrorMessage || commandBanner}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    liveClearError();
-                    onDismissBanner();
-                  }}
-                  className="text-[#A1A4AE] hover:text-[#F4F1EA] cursor-pointer"
-                >
-                  Close
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Cinema Subtitle Strip */}
-          <div className="pointer-events-auto w-full px-5 py-3 rounded-lg bg-[#0E0F12]/80 border border-white/10 text-center">
-            <div className="text-[11px] font-medium text-[#D98A3C] mb-0.5">
-              {subtitleSpeaker}
-            </div>
-            <p className="text-sm md:text-[15px] text-[#F4F1EA] leading-relaxed line-clamp-3">
-              {subtitleText}
-            </p>
-          </div>
-
-          {/* Unified Voice + Camera + Text Control Rail */}
-          <div className="pointer-events-auto w-full flex flex-wrap sm:flex-nowrap items-center gap-2.5 p-2 rounded-xl bg-[#181A20]/95 border border-white/12 shadow-xl">
-            <button
-              type="button"
-              onClick={handleToggleVoice}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                liveStatus === 'live'
-                  ? 'bg-[#C85A5A] text-white hover:bg-[#D66A6A]'
-                  : 'bg-[#D98A3C] text-[#0E0F12] hover:bg-[#E59B50]'
-              }`}
-            >
-              <Mic className="w-4 h-4" />
-              <span>
-                {liveStatus === 'connecting'
-                  ? 'Connecting...'
-                  : liveStatus === 'live'
-                    ? 'End Voice'
-                    : 'Start Live Voice'}
-              </span>
-            </button>
-
-            {liveStatus === 'live' && (
-              <button
-                type="button"
-                onClick={liveToggleMicMute}
-                aria-label={liveMicMuted ? 'Unmute microphone' : 'Mute microphone'}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg bg-[#0E0F12] border border-white/12 text-xs font-medium text-[#F4F1EA] hover:border-white/25 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {liveMicMuted ? (
-                  <MicOff className="w-4 h-4 text-[#C85A5A]" />
-                ) : (
-                  <Mic className="w-4 h-4 text-[#5FA882]" />
-                )}
-                <span>{liveMicMuted ? 'Muted' : 'Mic On'}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => void liveToggleCamera()}
-              disabled={liveStatus !== 'live'}
-              title={
-                liveStatus === 'live'
-                  ? 'Toggle live webcam presence'
-                  : 'Start Live Voice to enable webcam presence'
-              }
-              className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-40 disabled:cursor-not-allowed ${
-                liveCameraActive
-                  ? 'bg-[#D98A3C]/15 border-[#D98A3C] text-[#F4F1EA]'
-                  : 'bg-[#0E0F12] border-white/12 text-[#D5D2CA] hover:border-white/25'
-              }`}
-            >
-              {liveCameraActive ? (
-                <Camera className="w-4 h-4 text-[#D98A3C]" />
-              ) : (
-                <CameraOff className="w-4 h-4" />
-              )}
-              <span>Camera</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                sfx.playTap();
-                onSetDrawer(activeDrawer === 'commands' ? 'none' : 'commands');
-              }}
-              aria-label="Voice command guide"
-              className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg bg-[#0E0F12] border border-white/12 text-xs font-medium text-[#D5D2CA] hover:text-[#F4F1EA] hover:border-white/25 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Command className="w-4 h-4" />
-              <span className="hidden md:inline">Commands</span>
-            </button>
-
-            {/* Inline Text Turn Input */}
-            <form onSubmit={handleComposerSubmit} className="flex-1 min-w-[180px] flex items-center gap-2">
-              <input
-                type="text"
-                value={composerText}
-                onChange={(e) => setComposerText(e.target.value)}
-                placeholder={
-                  liveStatus === 'live'
-                    ? `Speak to ${activeCharacter.name} or type a line...`
-                    : `Say or do something with ${activeCharacter.name}...`
-                }
-                className="flex-1 min-w-0 px-3.5 py-2 rounded-lg bg-[#0E0F12] border border-white/12 text-sm text-[#F4F1EA] placeholder:text-[#6E7280] focus:outline-none focus:border-[#D98A3C]"
-              />
-              <button
-                type="submit"
-                disabled={sendingText || !composerText.trim()}
-                aria-label="Send dialogue"
-                className="inline-flex items-center justify-center p-2.5 rounded-lg bg-[#F4F1EA] text-[#0E0F12] hover:bg-white disabled:opacity-40 transition-colors cursor-pointer shrink-0"
-              >
-                <Send className="w-4 h-4" />
-              </button>
-            </form>
-          </div>
-        </div>
-      </div>
+        <button
+          onClick={() => { sfx.playClick(); setVideoActive(!videoActive); }}
+          className={`p-4 rounded-2xl border transition shadow-xl ${videoActive ? 'bg-zinc-900 border-zinc-700 text-white hover:bg-zinc-800' : 'bg-rose-600 border-rose-500 text-white'}`}
+          title={videoActive ? 'Disable Webcam' : 'Enable Webcam'}
+        >
+          {videoActive ? <Video className="w-6 h-6" /> : <VideoOff className="w-6 h-6" />}
+        </button>
+      </footer>
     </div>
   );
-}
-
-/** Shared helper for mapping raw voice/text tool args into normalized Campaign mutations */
-export function buildSceneUpdateFromArgs(
-  prev: Campaign,
-  args: Record<string, unknown>
-): Campaign {
-  const rawId = String(args.sceneId ?? '');
-  const matchedPreset =
-    SCENE_PRESETS.find((s) => s.id === rawId) ??
-    SCENE_PRESETS.find((s) =>
-      String(args.sceneTitle ?? '')
-        .toLowerCase()
-        .includes(s.backdropKey.split('_')[0])
-    ) ??
-    SCENE_PRESETS[0];
-
-  const rawTod = String(args.sceneTimeOfDay ?? matchedPreset.timeOfDay) as TimeOfDay;
-  const sceneTimeOfDay = VALID_TIMES_OF_DAY.includes(rawTod) ? rawTod : matchedPreset.timeOfDay;
-
-  return {
-    ...prev,
-    sceneId: matchedPreset.id,
-    sceneTitle: truncateStr(
-      String(args.sceneTitle ?? matchedPreset.title),
-      FIELD_LIMITS.SCENE_TITLE
-    ),
-    sceneLocation: truncateStr(
-      String(args.sceneLocation ?? matchedPreset.location),
-      FIELD_LIMITS.SCENE_LOCATION
-    ),
-    sceneTimeOfDay,
-    sceneMood: truncateStr(
-      String(args.sceneMood ?? matchedPreset.mood),
-      FIELD_LIMITS.SCENE_MOOD
-    ),
-  };
-}
-
-export function buildRelationshipUpdateFromArgs(
-  prev: Campaign,
-  args: Record<string, unknown>
-): Campaign {
-  const trustDelta = Math.max(-20, Math.min(20, Number(args.trustDelta ?? 0) || 0));
-  const warmthDelta = Math.max(-20, Math.min(20, Number(args.warmthDelta ?? 0) || 0));
-  const tensionDelta = Math.max(-20, Math.min(20, Number(args.tensionDelta ?? 0) || 0));
-  return {
-    ...prev,
-    trust: clampGauge(prev.trust + trustDelta),
-    warmth: clampGauge(prev.warmth + warmthDelta),
-    tension: clampGauge(prev.tension + tensionDelta),
-  };
 }

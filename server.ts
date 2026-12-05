@@ -1,276 +1,128 @@
-import { createServer } from 'node:http';
-import { parse } from 'node:url';
+import { createServer } from 'http';
+import { parse } from 'url';
 import next from 'next';
-import { WebSocketServer, type WebSocket } from 'ws';
-import { Modality, type LiveServerMessage } from '@google/genai';
-import {
-  ARCHITECT_TOOLS,
-  ROLEPLAY_TOOLS,
-  buildArchitectSystemInstruction,
-  buildRoleplaySystemInstruction,
-  getGeminiClient,
-} from './lib/gemini';
-import { VALID_VOICES, type Campaign, type CharacterCard, type VoiceName } from './lib/types';
+import { WebSocketServer, WebSocket } from 'ws';
 
+const port = parseInt(process.env.PORT || '3000', 10);
 const dev = process.env.NODE_ENV !== 'production';
-const hostname = '0.0.0.0';
-const port = Number(process.env.PORT) || 3000;
-
-interface LiveInitPayload {
-  type: 'init';
-  mode: 'architect' | 'roleplay';
-  voiceName?: VoiceName;
-  campaign: Campaign;
-  character?: CharacterCard;
-  roster?: CharacterCard[];
-  recentTranscript?: string;
-}
-
-interface LiveClientPayload {
-  type: 'init' | 'audio' | 'video' | 'text' | 'tool_response' | 'close';
-  audio?: string;
-  video?: string;
-  text?: string;
-  mode?: 'architect' | 'roleplay';
-  voiceName?: VoiceName;
-  campaign?: Campaign;
-  character?: CharacterCard;
-  roster?: CharacterCard[];
-  recentTranscript?: string;
-  functionResponses?: Array<{
-    id: string;
-    name: string;
-    response: Record<string, unknown>;
-  }>;
-}
-
-const app = next({ dev, hostname, port });
+const app = next({ dev });
 const handle = app.getRequestHandler();
 
-async function startServer() {
-  await app.prepare();
-
+app.prepare().then(() => {
   const server = createServer((req, res) => {
-    const parsedUrl = parse(req.url || '/', true);
-    void handle(req, res, parsedUrl);
+    const parsedUrl = parse(req.url || '', true);
+    handle(req, res, parsedUrl);
   });
 
   const wss = new WebSocketServer({ noServer: true });
 
   server.on('upgrade', (request, socket, head) => {
-    const { pathname } = parse(request.url || '/', true);
-    if (pathname === '/live') {
+    const parsedUrl = parse(request.url || '', true);
+    if (parsedUrl.pathname === '/live') {
       wss.handleUpgrade(request, socket, head, (ws) => {
         wss.emit('connection', ws, request);
       });
     } else {
-      // Let non-/live upgrades fail cleanly (HMR is disabled in AI Studio)
       socket.destroy();
     }
   });
 
-  wss.on('connection', (clientWs: WebSocket) => {
-    let liveSession: Awaited<ReturnType<ReturnType<typeof getGeminiClient>['live']['connect']>> | null =
-      null;
-    let sessionReadyPromise: Promise<void> | null = null;
-    let isClosing = false;
+  wss.on('connection', (clientWs) => {
+    let geminiWs: WebSocket | null = null;
+    let characterConfig: { characterName: string; personality: string; scenario: string; voiceName: string } | null = null;
 
-    const sendToClient = (payload: Record<string, unknown>) => {
-      if (clientWs.readyState === clientWs.OPEN) {
-        clientWs.send(JSON.stringify(payload));
-      }
-    };
-
-    const closeSession = () => {
-      if (isClosing) return;
-      isClosing = true;
-      if (liveSession) {
-        try {
-          liveSession.close();
-        } catch {
-          // Ignore already closed session
-        }
-        liveSession = null;
-      }
-    };
-
-    clientWs.on('message', async (rawData) => {
-      let msg: LiveClientPayload;
+    clientWs.on('message', (message) => {
       try {
-        msg = JSON.parse(rawData.toString()) as LiveClientPayload;
-      } catch {
-        sendToClient({ type: 'error', message: 'Invalid JSON payload sent to live bridge.' });
-        return;
-      }
+        const data = JSON.parse(message.toString());
 
-      if (msg.type === 'init') {
-        const initMsg = msg as unknown as LiveInitPayload;
-        closeSession();
-        isClosing = false;
+        if (data.setup) {
+          characterConfig = data.setup;
+          const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY || '';
+          const host = 'generativelanguage.googleapis.com';
+          const path = `/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent?key=${apiKey}`;
+          
+          geminiWs = new WebSocket(`wss://${host}${path}`, {
+            headers: {
+              'Content-Type': 'application/json'
+            }
+          });
 
-        sessionReadyPromise = (async () => {
-          try {
-            const ai = getGeminiClient();
-            const isArchitect = initMsg.mode === 'architect';
-            const requestedVoice = initMsg.voiceName ?? initMsg.character?.voiceName ?? 'Kore';
-            const voiceName: VoiceName = VALID_VOICES.includes(requestedVoice)
-              ? requestedVoice
-              : 'Kore';
-
-            const roster = initMsg.roster ?? [];
-            const systemInstruction = isArchitect
-              ? buildArchitectSystemInstruction(initMsg.campaign, roster)
-              : buildRoleplaySystemInstruction(
-                  initMsg.character!,
-                  initMsg.campaign,
-                  roster.map((c) => c.name),
-                  initMsg.recentTranscript
-                );
-
-            liveSession = await ai.live.connect({
-              model: 'gemini-3.8-live',
-              config: {
-                responseModalities: [Modality.AUDIO],
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName },
-                  },
-                },
-                inputAudioTranscription: {},
-                outputAudioTranscription: {},
-                tools: [
-                  {
-                    functionDeclarations: isArchitect ? ARCHITECT_TOOLS : ROLEPLAY_TOOLS,
-                  },
-                ],
-                systemInstruction,
-              },
-              callbacks: {
-                onopen: () => {
-                  sendToClient({ type: 'ready', mode: initMsg.mode, voiceName });
-                },
-                onmessage: (message: LiveServerMessage) => {
-                  const content = message.serverContent;
-
-                  if (content?.inputTranscription?.text) {
-                    sendToClient({
-                      type: 'input_transcript',
-                      text: content.inputTranscription.text,
-                    });
-                  }
-
-                  if (content?.outputTranscription?.text) {
-                    sendToClient({
-                      type: 'output_transcript',
-                      text: content.outputTranscription.text,
-                    });
-                  }
-
-                  for (const part of content?.modelTurn?.parts ?? []) {
-                    if (part.inlineData?.data) {
-                      sendToClient({
-                        type: 'audio',
-                        audio: part.inlineData.data,
-                      });
+          geminiWs.on('open', () => {
+            // Send initial setup to Gemini Live API
+            const initialSetup = {
+              setup: {
+                model: 'models/gemini-2.0-flash-exp',
+                generationConfig: {
+                  responseModalities: ['AUDIO'],
+                  speechConfig: {
+                    voiceConfig: {
+                      prebuiltVoiceConfig: {
+                        voiceName: characterConfig?.voiceName || 'Aoede'
+                      }
                     }
                   }
-
-                  if (content?.interrupted) {
-                    sendToClient({ type: 'interrupted' });
-                  }
-
-                  if (content?.turnComplete) {
-                    sendToClient({ type: 'turn_complete' });
-                  }
-
-                  if (message.toolCall?.functionCalls?.length) {
-                    sendToClient({
-                      type: 'tool_call',
-                      functionCalls: message.toolCall.functionCalls.map((fc) => ({
-                        id: fc.id ?? `call_${Date.now()}`,
-                        name: fc.name ?? '',
-                        args: fc.args ?? {},
-                      })),
-                    });
-                  }
                 },
-                onerror: (err: unknown) => {
-                  const errMsg =
-                    err instanceof Error
-                      ? err.message
-                      : typeof err === 'object' && err !== null && 'message' in err
-                        ? String((err as { message: unknown }).message)
-                        : 'Live audio session encountered an upstream error.';
-                  sendToClient({ type: 'error', message: errMsg });
-                },
-                onclose: () => {
-                  sendToClient({ type: 'closed' });
-                },
-              },
-            });
-          } catch (err) {
-            const errMsg =
-              err instanceof Error ? err.message : 'Failed to connect to Gemini Live API.';
-            sendToClient({ type: 'error', message: errMsg });
-          }
-        })();
-
-        await sessionReadyPromise;
-        return;
-      }
-
-      if (msg.type === 'close') {
-        closeSession();
-        return;
-      }
-
-      if (sessionReadyPromise) {
-        await sessionReadyPromise;
-      }
-
-      if (!liveSession) return;
-
-      try {
-        if (msg.type === 'audio' && msg.audio) {
-          liveSession.sendRealtimeInput({
-            audio: { data: msg.audio, mimeType: 'audio/pcm;rate=16000' },
+                systemInstruction: {
+                  parts: [{
+                    text: `You are roleplaying as ${characterConfig?.characterName}. Personality: ${characterConfig?.personality}. Scenario: ${characterConfig?.scenario}. Respond in character with rich dialogue and emotion.`
+                  }]
+                }
+              }
+            };
+            geminiWs?.send(JSON.stringify(initialSetup));
           });
-        } else if (msg.type === 'video' && msg.video) {
-          liveSession.sendRealtimeInput({
-            video: { data: msg.video, mimeType: 'image/jpeg' },
+
+          geminiWs.on('message', (geminiMsg) => {
+            try {
+              const parsed = JSON.parse(geminiMsg.toString());
+              // Extract audio and text from model turn
+              const parts = parsed.serverContent?.modelTurn?.parts;
+              if (parts) {
+                for (const part of parts) {
+                  if (part.inlineData && part.inlineData.mimeType?.startsWith('audio/')) {
+                    clientWs.send(JSON.stringify({ audio: part.inlineData.data }));
+                  }
+                  if (part.text) {
+                    clientWs.send(JSON.stringify({ text: part.text }));
+                  }
+                }
+              }
+            } catch (err) {
+              console.error('Error parsing Gemini message:', err);
+            }
           });
-        } else if (msg.type === 'text' && msg.text) {
-          liveSession.sendRealtimeInput({ text: msg.text });
-        } else if (msg.type === 'tool_response' && msg.functionResponses?.length) {
-          liveSession.sendToolResponse({
-            functionResponses: msg.functionResponses.map((fr) => ({
-              id: fr.id,
-              name: fr.name,
-              response: fr.response,
-            })),
+
+          geminiWs.on('close', () => {
+            clientWs.close();
           });
+
+          geminiWs.on('error', (err) => {
+            console.error('Gemini WS Error:', err);
+          });
+          return;
+        }
+
+        if (data.realinput && geminiWs && geminiWs.readyState === WebSocket.OPEN) {
+          // Forward realinput (audio / video chunks) to Gemini
+          geminiWs.send(JSON.stringify({
+            realtimeInput: {
+              mediaChunks: data.realinput.mediaChunks
+            }
+          }));
         }
       } catch (err) {
-        const errMsg = err instanceof Error ? err.message : 'Failed sending input to Live API.';
-        sendToClient({ type: 'error', message: errMsg });
+        console.error('WS message handling error:', err);
       }
     });
 
     clientWs.on('close', () => {
-      closeSession();
-    });
-
-    clientWs.on('error', () => {
-      closeSession();
+      if (geminiWs) {
+        geminiWs.close();
+      }
     });
   });
 
-  server.listen(port, hostname, () => {
-    console.log(`> After Hours ready on http://${hostname}:${port}`);
+  server.listen(port, () => {
+    console.log(`> Ready on http://localhost:${port}`);
   });
-}
-
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
 });

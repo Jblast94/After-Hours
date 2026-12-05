@@ -1,54 +1,41 @@
 'use client';
 
-import React from 'react';
-import { RotateCcw } from 'lucide-react';
+import React, { Component, ReactNode } from 'react';
 
-interface ErrorBoundaryState {
-  hasError: boolean;
-  message: string;
+interface Props {
+  children: ReactNode;
 }
 
-export class ErrorBoundary extends React.Component<
-  { children: React.ReactNode },
-  ErrorBoundaryState
-> {
-  constructor(props: { children: React.ReactNode }) {
-    super(props);
-    this.state = { hasError: false, message: '' };
+interface State {
+  hasError: boolean;
+  error?: Error;
+}
+
+export class ErrorBoundary extends Component<Props, State> {
+  public state: State = {
+    hasError: false
+  };
+
+  public static getDerivedStateFromError(error: Error): State {
+    return { hasError: true, error };
   }
 
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return {
-      hasError: true,
-      message: error?.message || 'An unexpected interruption occurred.',
-    };
+  public componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error('Uncaught error:', error, errorInfo);
   }
 
-  componentDidCatch(error: Error) {
-    console.error('After Hours ErrorBoundary caught:', error);
-  }
-
-  render() {
+  public render() {
     if (this.state.hasError) {
       return (
-        <div className="fixed inset-0 flex items-center justify-center bg-[#0E0F12] text-[#F4F1EA] p-6">
-          <div className="max-w-md w-full bg-[#181A20] border border-white/10 rounded-xl p-8 space-y-5">
-            <h1 className="font-display text-2xl font-semibold text-[#F4F1EA]">
-              Scene Interrupted
-            </h1>
-            <p className="text-sm text-[#A1A4AE] leading-relaxed break-words">
-              {this.state.message}
-            </p>
+        <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center p-6 text-center">
+          <div className="max-w-md bg-zinc-900 border border-zinc-800 p-8 rounded-2xl shadow-2xl">
+            <h2 className="text-xl font-bold text-rose-400 mb-2">Something interrupted the scene.</h2>
+            <p className="text-sm text-zinc-400 mb-6">{this.state.error?.message || 'An unexpected error occurred in the simulation stage.'}</p>
             <button
-              type="button"
-              onClick={() => {
-                this.setState({ hasError: false, message: '' });
-                window.location.reload();
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#D98A3C] text-[#0E0F12] text-sm font-semibold hover:bg-[#E59B50] transition-colors cursor-pointer whitespace-nowrap"
+              onClick={() => window.location.reload()}
+              className="bg-zinc-800 hover:bg-zinc-700 text-white font-medium px-6 py-2.5 rounded-xl transition"
             >
-              <RotateCcw className="w-4 h-4" />
-              Reload Stage
+              Restart Scene
             </button>
           </div>
         </div>
