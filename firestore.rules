@@ -1,15 +1,10 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // Global safety net: deny everything by default
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // -------------------------------------------------------------------------
-    // Primitive Helpers (Zero-Trust & Denial-of-Wallet Ordered)
-    // -------------------------------------------------------------------------
     function isSignedIn() {
       return request.auth != null;
     }
@@ -69,9 +64,6 @@ service cloud.firestore {
         ));
     }
 
-    // -------------------------------------------------------------------------
-    // Validation Blueprints (Anti-Update-Gap)
-    // -------------------------------------------------------------------------
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['userId', 'displayName', 'preferredVoice', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['userId', 'displayName', 'preferredVoice', 'driveFolderId', 'createdAt', 'updatedAt']) &&
@@ -168,9 +160,6 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
-    // -------------------------------------------------------------------------
-    // Collection Rules
-    // -------------------------------------------------------------------------
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
       allow list: if false;

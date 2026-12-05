@@ -1,17 +1,17 @@
-import js from '@eslint/js';
+import nextVitals from 'eslint-config-next/core-web-vitals';
+import nextTs from 'eslint-config-next/typescript';
 
-export default [
-  js.configs.recommended,
+const eslintConfig = [
   {
-    ignores: ['.next/**', 'node_modules/**', 'dist/**'],
-    languageOptions: {
-      ecmaVersion: 2022,
-      sourceType: 'module',
-    },
+    ignores: ['.next/**', 'node_modules/**', 'dist/**', 'next-env.d.ts'],
+  },
+  ...nextVitals,
+  ...nextTs,
+  {
     rules: {
-      'no-unused-vars': 'off',
-      'no-undef': 'off',
-      'no-empty': 'off'
-    }
-  }
+      '@next/next/no-img-element': 'off',
+    },
+  },
 ];
+
+export default eslintConfig;

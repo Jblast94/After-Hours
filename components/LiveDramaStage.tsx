@@ -1,10 +1,23 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { CharacterCard, GameScene } from '@/lib/types';
 import { useLiveSession } from '@/hooks/use-live-session';
 import { sfx } from '@/lib/sfx';
-import { Mic, MicOff, Video, VideoOff, PhoneOff, Heart, FileText, Pause, Sparkles, MessageSquare, Send } from 'lucide-react';
+import {
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
+  PhoneOff,
+  Heart,
+  FileText,
+  Pause,
+  Sparkles,
+  MessageSquare,
+  Send,
+  AlertCircle,
+} from 'lucide-react';
 
 interface Props {
   character: CharacterCard;
@@ -12,40 +25,65 @@ interface Props {
   onBack: () => void;
   onOpenJournal: () => void;
   onOpenPause: () => void;
+  onTranscriptChange?: (entries: { sender: string; text: string }[]) => void;
 }
 
-export function LiveDramaStage({ character, scene, onBack, onOpenJournal, onOpenPause }: Props) {
+export function LiveDramaStage({
+  character,
+  scene,
+  onBack,
+  onOpenJournal,
+  onOpenPause,
+  onTranscriptChange,
+}: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [micActive, setMicActive] = useState(true);
-  const [videoActive, setVideoActive] = useState(true);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
   const [relationship, setRelationship] = useState(character.relationship);
   const [textInput, setTextInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [chatLog, setChatLog] = useState<{ senderName: string; text: string }[]>([
-    { senderName: character.name, text: character.firstMessage }
+    { senderName: character.name, text: character.firstMessage },
   ]);
   const [activeTab, setActiveTab] = useState<'video' | 'chat'>('video');
 
-  const { isConnected, isSpeaking, transcript, connect, disconnect } = useLiveSession(character);
+  const handleLiveTranscript = useCallback((entry: { sender: string; text: string }) => {
+    setChatLog((prev) => [...prev, { senderName: entry.sender, text: entry.text }]);
+  }, []);
+
+  const {
+    isConnected,
+    isSpeaking,
+    liveError,
+    micEnabled,
+    videoEnabled,
+    setMicEnabled,
+    setVideoEnabled,
+    connect,
+    disconnect,
+  } = useLiveSession(character, { onTranscript: handleLiveTranscript });
 
   useEffect(() => {
-    connect(videoRef.current);
+    void connect(videoRef.current);
     return () => {
       disconnect();
     };
   }, [connect, disconnect]);
 
   useEffect(() => {
-    if (transcript.length > 0) {
-      const latest = transcript[transcript.length - 1];
-      setChatLog(prev => [...prev, { senderName: latest.sender, text: latest.text }]);
-    }
-  }, [transcript]);
+    onTranscriptChange?.(
+      chatLog.map((m) => ({ sender: m.senderName, text: m.text }))
+    );
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [chatLog, onTranscriptChange]);
 
   const handleSendText = async () => {
-    if (!textInput.trim()) return;
+    if (!textInput.trim() || sending) return;
     sfx.playClick();
     const userText = textInput.trim();
     setTextInput('');
+    setChatError(null);
+    setSending(true);
     const newLog = [...chatLog, { senderName: 'You', text: userText }];
     setChatLog(newLog);
 
@@ -53,17 +91,22 @@ export function LiveDramaStage({ character, scene, onBack, onOpenJournal, onOpen
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ character, messages: newLog, userMessage: userText })
+        body: JSON.stringify({ character, messages: newLog, userMessage: userText }),
       });
       const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to get response');
+      }
       if (data.reply) {
-        setChatLog(prev => [...prev, { senderName: character.name, text: data.reply }]);
+        setChatLog((prev) => [...prev, { senderName: character.name, text: data.reply }]);
         sfx.playChime();
-        // Dynamically adjust relationship slightly on interaction
-        setRelationship(r => Math.min(100, Math.max(0, r + 1)));
+        setRelationship((r) => Math.min(100, Math.max(0, r + 1)));
       }
     } catch (err) {
       console.error('Chat error:', err);
+      setChatError(err instanceof Error ? err.message : 'Unable to send message.');
+    } finally {
+      setSending(false);
     }
   };
 
@@ -79,7 +122,11 @@ export function LiveDramaStage({ character, scene, onBack, onOpenJournal, onOpen
       <header className="relative z-10 max-w-7xl mx-auto w-full px-6 py-4 flex items-center justify-between border-b border-zinc-900/80 bg-zinc-950/40 backdrop-blur-md">
         <div className="flex items-center gap-4">
           <button
-            onClick={() => { sfx.playClick(); disconnect(); onBack(); }}
+            onClick={() => {
+              sfx.playClick();
+              disconnect();
+              onBack();
+            }}
             className="flex items-center gap-2 text-xs font-semibold text-zinc-400 hover:text-white bg-zinc-900/80 border border-zinc-800 px-3.5 py-2 rounded-xl transition"
           >
             <PhoneOff className="w-4 h-4 text-rose-400" />
@@ -105,7 +152,10 @@ export function LiveDramaStage({ character, scene, onBack, onOpenJournal, onOpen
           </div>
 
           <button
-            onClick={() => { sfx.playClick(); onOpenJournal(); }}
+            onClick={() => {
+              sfx.playClick();
+              onOpenJournal();
+            }}
             className="flex items-center gap-2 text-xs font-medium text-zinc-300 bg-zinc-900/80 border border-zinc-800 hover:border-zinc-700 px-3.5 py-2 rounded-xl transition"
           >
             <FileText className="w-4 h-4 text-indigo-400" />
@@ -113,7 +163,10 @@ export function LiveDramaStage({ character, scene, onBack, onOpenJournal, onOpen
           </button>
 
           <button
-            onClick={() => { sfx.playClick(); onOpenPause(); }}
+            onClick={() => {
+              sfx.playClick();
+              onOpenPause();
+            }}
             className="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 hover:border-zinc-700 text-zinc-300 transition"
             title="Pause Menu"
           >
@@ -125,13 +178,14 @@ export function LiveDramaStage({ character, scene, onBack, onOpenJournal, onOpen
       {/* Main Stage Grid */}
       <main className="relative z-10 max-w-7xl mx-auto w-full px-6 py-6 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
         {/* Left / Center: Character Video & Visual Stage */}
-        <div className="lg:col-span-8 flex flex-col items-center justify-center h-full">
+        <div className="lg:col-span-8 flex flex-col items-center justify-center h-full gap-3">
           <div className="relative w-full max-w-3xl aspect-[16/10] bg-zinc-900 border border-zinc-800 rounded-3xl overflow-hidden shadow-2xl flex items-center justify-center group">
-            {/* Character Avatar or Live Video */}
             <img
               src={character.avatarUrl}
               alt={character.name}
-              className={`absolute inset-0 w-full h-full object-cover transition duration-700 ${isSpeaking ? 'scale-105 brightness-110' : 'scale-100 brightness-90'}`}
+              className={`absolute inset-0 w-full h-full object-cover transition duration-700 ${
+                isSpeaking ? 'scale-105 brightness-110' : 'scale-100 brightness-90'
+              }`}
             />
             <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-transparent to-transparent opacity-80" />
 
@@ -145,8 +199,14 @@ export function LiveDramaStage({ character, scene, onBack, onOpenJournal, onOpen
 
             {/* Connection Status Badge */}
             <div className="absolute top-6 right-6 flex items-center gap-2 bg-zinc-900/80 border border-zinc-800 px-3 py-1.5 rounded-full text-xs font-medium backdrop-blur-md">
-              <span className={`w-2 h-2 rounded-full ${isConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
-              <span className="text-zinc-300">{isConnected ? 'Live Gemini Audio Active' : 'Connecting Live...'}</span>
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  isConnected ? 'bg-emerald-400 animate-pulse' : liveError ? 'bg-rose-400' : 'bg-amber-400'
+                }`}
+              />
+              <span className="text-zinc-300">
+                {isConnected ? 'Live Voice Active' : liveError ? 'Text Fallback Mode' : 'Connecting Live...'}
+              </span>
             </div>
 
             {/* Character Name & Tagline Banner at bottom of stage */}
@@ -158,11 +218,28 @@ export function LiveDramaStage({ character, scene, onBack, onOpenJournal, onOpen
 
               {/* User Webcam Small Preview */}
               <div className="relative w-32 h-24 bg-zinc-950 border border-zinc-700 rounded-xl overflow-hidden shadow-xl">
-                <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover transform -scale-x-100" />
-                <span className="absolute bottom-1 left-1.5 text-[10px] text-zinc-400 bg-zinc-900/80 px-1.5 py-0.5 rounded">You (Cam)</span>
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className={`w-full h-full object-cover transform -scale-x-100 transition-opacity ${
+                    videoEnabled ? 'opacity-100' : 'opacity-20'
+                  }`}
+                />
+                <span className="absolute bottom-1 left-1.5 text-[10px] text-zinc-400 bg-zinc-900/80 px-1.5 py-0.5 rounded">
+                  {videoEnabled ? 'You (Cam)' : 'Cam Off'}
+                </span>
               </div>
             </div>
           </div>
+
+          {liveError && (
+            <div className="w-full max-w-3xl flex items-center gap-2 bg-rose-950/50 border border-rose-500/30 text-rose-200 px-4 py-2.5 rounded-xl text-xs">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>{liveError}</span>
+            </div>
+          )}
         </div>
 
         {/* Right Panel: Transcript & Text Fallback / Actions */}
@@ -171,13 +248,21 @@ export function LiveDramaStage({ character, scene, onBack, onOpenJournal, onOpen
           <div className="flex border-b border-zinc-800">
             <button
               onClick={() => setActiveTab('video')}
-              className={`flex-1 py-3 text-xs font-semibold flex items-center justify-center gap-2 transition ${activeTab === 'video' ? 'text-rose-400 border-b-2 border-rose-500 bg-zinc-900/50' : 'text-zinc-400 hover:text-zinc-200'}`}
+              className={`flex-1 py-3 text-xs font-semibold flex items-center justify-center gap-2 transition ${
+                activeTab === 'video'
+                  ? 'text-rose-400 border-b-2 border-rose-500 bg-zinc-900/50'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
             >
               <Sparkles className="w-4 h-4" /> Live Transcript
             </button>
             <button
               onClick={() => setActiveTab('chat')}
-              className={`flex-1 py-3 text-xs font-semibold flex items-center justify-center gap-2 transition ${activeTab === 'chat' ? 'text-rose-400 border-b-2 border-rose-500 bg-zinc-900/50' : 'text-zinc-400 hover:text-zinc-200'}`}
+              className={`flex-1 py-3 text-xs font-semibold flex items-center justify-center gap-2 transition ${
+                activeTab === 'chat'
+                  ? 'text-rose-400 border-b-2 border-rose-500 bg-zinc-900/50'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
             >
               <MessageSquare className="w-4 h-4" /> Text Dialogue
             </button>
@@ -188,16 +273,25 @@ export function LiveDramaStage({ character, scene, onBack, onOpenJournal, onOpen
             {chatLog.map((m, idx) => (
               <div key={idx} className={`flex flex-col ${m.senderName === 'You' ? 'items-end' : 'items-start'}`}>
                 <span className="text-[10px] text-zinc-500 mb-1 px-1">{m.senderName}</span>
-                <div className={`p-3 rounded-2xl text-xs leading-relaxed max-w-[85%] ${
-                  m.senderName === 'You'
-                    ? 'bg-rose-600 text-white rounded-br-sm'
-                    : 'bg-zinc-800/80 border border-zinc-700/60 text-zinc-200 rounded-bl-sm'
-                }`}>
+                <div
+                  className={`p-3 rounded-2xl text-xs leading-relaxed max-w-[85%] ${
+                    m.senderName === 'You'
+                      ? 'bg-rose-600 text-white rounded-br-sm'
+                      : 'bg-zinc-800/80 border border-zinc-700/60 text-zinc-200 rounded-bl-sm'
+                  }`}
+                >
                   {m.text}
                 </div>
               </div>
             ))}
+            <div ref={chatEndRef} />
           </div>
+
+          {chatError && (
+            <div className="px-4 py-2 text-[11px] text-rose-400 bg-rose-950/30 border-t border-rose-900/40">
+              {chatError}
+            </div>
+          )}
 
           {/* Text input for fallback / typing */}
           <div className="p-3 border-t border-zinc-800 bg-zinc-900/90 flex items-center gap-2">
@@ -205,13 +299,15 @@ export function LiveDramaStage({ character, scene, onBack, onOpenJournal, onOpen
               type="text"
               value={textInput}
               onChange={(e) => setTextInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSendText()}
+              onKeyDown={(e) => e.key === 'Enter' && void handleSendText()}
               placeholder="Whisper or reply in text..."
-              className="flex-1 bg-zinc-950 border border-zinc-800 focus:border-rose-500 text-zinc-100 placeholder-zinc-500 px-3.5 py-2.5 rounded-xl text-xs outline-none transition"
+              disabled={sending}
+              className="flex-1 bg-zinc-950 border border-zinc-800 focus:border-rose-500 text-zinc-100 placeholder-zinc-500 px-3.5 py-2.5 rounded-xl text-xs outline-none transition disabled:opacity-50"
             />
             <button
-              onClick={handleSendText}
-              className="bg-rose-600 hover:bg-rose-500 text-white p-2.5 rounded-xl transition shadow-md shadow-rose-900/30"
+              onClick={() => void handleSendText()}
+              disabled={sending || !textInput.trim()}
+              className="bg-rose-600 hover:bg-rose-500 text-white p-2.5 rounded-xl transition shadow-md shadow-rose-900/30 disabled:opacity-50"
             >
               <Send className="w-4 h-4" />
             </button>
@@ -222,19 +318,33 @@ export function LiveDramaStage({ character, scene, onBack, onOpenJournal, onOpen
       {/* Bottom Control Bar */}
       <footer className="relative z-10 max-w-7xl mx-auto w-full px-6 py-6 flex items-center justify-center gap-6">
         <button
-          onClick={() => { sfx.playClick(); setMicActive(!micActive); }}
-          className={`p-4 rounded-2xl border transition shadow-xl ${micActive ? 'bg-zinc-900 border-zinc-700 text-white hover:bg-zinc-800' : 'bg-rose-600 border-rose-500 text-white'}`}
-          title={micActive ? 'Mute Microphone' : 'Unmute Microphone'}
+          onClick={() => {
+            sfx.playClick();
+            setMicEnabled(!micEnabled);
+          }}
+          className={`p-4 rounded-2xl border transition shadow-xl ${
+            micEnabled
+              ? 'bg-zinc-900 border-zinc-700 text-white hover:bg-zinc-800'
+              : 'bg-rose-600 border-rose-500 text-white'
+          }`}
+          title={micEnabled ? 'Mute Microphone' : 'Unmute Microphone'}
         >
-          {micActive ? <Mic className="w-6 h-6" /> : <MicOff className="w-6 h-6" />}
+          {micEnabled ? <Mic className="w-6 h-6" /> : <MicOff className="w-6 h-6" />}
         </button>
 
         <button
-          onClick={() => { sfx.playClick(); setVideoActive(!videoActive); }}
-          className={`p-4 rounded-2xl border transition shadow-xl ${videoActive ? 'bg-zinc-900 border-zinc-700 text-white hover:bg-zinc-800' : 'bg-rose-600 border-rose-500 text-white'}`}
-          title={videoActive ? 'Disable Webcam' : 'Enable Webcam'}
+          onClick={() => {
+            sfx.playClick();
+            setVideoEnabled(!videoEnabled);
+          }}
+          className={`p-4 rounded-2xl border transition shadow-xl ${
+            videoEnabled
+              ? 'bg-zinc-900 border-zinc-700 text-white hover:bg-zinc-800'
+              : 'bg-rose-600 border-rose-500 text-white'
+          }`}
+          title={videoEnabled ? 'Disable Webcam' : 'Enable Webcam'}
         >
-          {videoActive ? <Video className="w-6 h-6" /> : <VideoOff className="w-6 h-6" />}
+          {videoEnabled ? <Video className="w-6 h-6" /> : <VideoOff className="w-6 h-6" />}
         </button>
       </footer>
     </div>

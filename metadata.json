@@ -1,6 +1,6 @@
 {
   "name": "PersonaLive RPG Studio",
-  "description": "Immersive realistic role-play game with AI characters, V2 character card import, live voice/video chat, and Story Architect onboarding.",
+  "description": "Immersive realistic role-play game with AI characters, V2 character card import, live voice/video chat, playable Genie 4 worlds, and Story Architect onboarding.",
   "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

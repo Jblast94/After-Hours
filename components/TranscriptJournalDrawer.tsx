@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { JournalEntry, ChatMessage, CharacterCard } from '@/lib/types';
+import { JournalEntry, CharacterCard } from '@/lib/types';
 import { sfx } from '@/lib/sfx';
-import { X, FileText, Sparkles, BookOpen } from 'lucide-react';
+import { X, Sparkles, BookOpen } from 'lucide-react';
 
 interface Props {
   isOpen: boolean;

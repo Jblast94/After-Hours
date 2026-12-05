@@ -1,41 +1,50 @@
 'use client';
 
-import React, { Component, ReactNode } from 'react';
-
-interface Props {
-  children: ReactNode;
-}
+import React from 'react';
+import { RefreshCw, AlertTriangle } from 'lucide-react';
 
 interface State {
   hasError: boolean;
-  error?: Error;
+  message: string;
 }
 
-export class ErrorBoundary extends Component<Props, State> {
-  public state: State = {
-    hasError: false
-  };
-
-  public static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, error };
+export class ErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  State
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
   }
 
-  public componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
-    console.error('Uncaught error:', error, errorInfo);
+  static getDerivedStateFromError(error: Error): State {
+    return {
+      hasError: true,
+      message: error?.message || 'An unexpected rendering error occurred.',
+    };
   }
 
-  public render() {
+  componentDidCatch(error: Error) {
+    console.error('After Hours ErrorBoundary:', error);
+  }
+
+  render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center p-6 text-center">
-          <div className="max-w-md bg-zinc-900 border border-zinc-800 p-8 rounded-2xl shadow-2xl">
-            <h2 className="text-xl font-bold text-rose-400 mb-2">Something interrupted the scene.</h2>
-            <p className="text-sm text-zinc-400 mb-6">{this.state.error?.message || 'An unexpected error occurred in the simulation stage.'}</p>
+        <div className="w-screen h-screen bg-[#0E0F12] text-[#F3EFEA] flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-[#181A20] border border-white/10 p-6 space-y-4">
+            <div className="flex items-center gap-3 text-[#D98A3C]">
+              <AlertTriangle className="w-5 h-5 shrink-0" />
+              <h2 className="font-display text-lg">Scene Interrupted</h2>
+            </div>
+            <p className="text-sm text-[#B4B0A8] leading-relaxed">{this.state.message}</p>
             <button
+              type="button"
               onClick={() => window.location.reload()}
-              className="bg-zinc-800 hover:bg-zinc-700 text-white font-medium px-6 py-2.5 rounded-xl transition"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#D98A3C] text-[#0E0F12] text-xs font-semibold uppercase tracking-wider hover:bg-[#e59a4e] transition-colors cursor-pointer"
             >
-              Restart Scene
+              <RefreshCw className="w-3.5 h-3.5" />
+              Reload Studio
             </button>
           </div>
         </div>

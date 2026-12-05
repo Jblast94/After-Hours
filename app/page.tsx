@@ -1,10 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { CharacterCard, GameScene } from '@/lib/types';
 import { PRESET_CHARACTERS, PRESET_SCENES } from '@/lib/presets';
-import { User, onAuthStateChanged } from '@/lib/firebase';
-import { useEffect } from 'react';
+import { User, subscribeToAuth, testFirestoreConnection } from '@/lib/firebase';
 import { TitleScreen } from '@/components/TitleScreen';
 import { StoryArchitectView } from '@/components/StoryArchitectView';
 import { LiveDramaStage } from '@/components/LiveDramaStage';
@@ -30,18 +29,23 @@ export default function Page() {
   const [pauseOpen, setPauseOpen] = useState(false);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged((u) => {
+    void testFirestoreConnection();
+    const unsub = subscribeToAuth((u) => {
       setUser(u);
     });
     return () => unsub();
   }, []);
 
-  const handleSelectCharacter = (char: CharacterCard, scene: GameScene) => {
+  const handleSelectCharacter = useCallback((char: CharacterCard, scene: GameScene) => {
     setActiveCharacter(char);
     setActiveScene(scene);
     setLiveTranscript([{ sender: char.name, text: char.firstMessage }]);
     setView('stage');
-  };
+  }, []);
+
+  const handleTranscriptChange = useCallback((entries: { sender: string; text: string }[]) => {
+    setLiveTranscript(entries);
+  }, []);
 
   return (
     <ErrorBoundary>
@@ -71,6 +75,7 @@ export default function Page() {
             onBack={() => setView('title')}
             onOpenJournal={() => setJournalOpen(true)}
             onOpenPause={() => setPauseOpen(true)}
+            onTranscriptChange={handleTranscriptChange}
           />
         )}
 
@@ -92,13 +97,19 @@ export default function Page() {
           isOpen={driveOpen}
           onClose={() => setDriveOpen(false)}
           user={user}
+          character={activeCharacter}
+          scene={activeScene}
+          transcript={liveTranscript}
         />
 
         <PauseModal
           isOpen={pauseOpen}
           onClose={() => setPauseOpen(false)}
           onOpenJournal={() => setJournalOpen(true)}
-          onReturnTitle={() => { setPauseOpen(false); setView('title'); }}
+          onReturnTitle={() => {
+            setPauseOpen(false);
+            setView('title');
+          }}
         />
       </main>
     </ErrorBoundary>

@@ -5,7 +5,7 @@ import { CharacterCard, GameScene } from '@/lib/types';
 import { PRESET_CHARACTERS, PRESET_SCENES } from '@/lib/presets';
 import { parseCharacterCardFile } from '@/lib/card-codec';
 import { sfx } from '@/lib/sfx';
-import { X, Upload, Users, Sparkles, Trash2, ArrowRight } from 'lucide-react';
+import { X, Upload, Users, Trash2, ArrowRight } from 'lucide-react';
 
 interface Props {
   isOpen: boolean;

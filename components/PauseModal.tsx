@@ -1,7 +1,7 @@
 'use client';
 
 import { sfx } from '@/lib/sfx';
-import { X, PauseCircle, RotateCcw, Home, FileText } from 'lucide-react';
+import { X, PauseCircle, Home, FileText } from 'lucide-react';
 
 interface Props {
   isOpen: boolean;

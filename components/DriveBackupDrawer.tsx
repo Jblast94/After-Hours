@@ -1,7 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { User } from '@/lib/firebase';
+import {
+  User,
+  getDriveAccessToken,
+  authorizeGoogleDrive,
+  clearDriveAccessToken,
+} from '@/lib/firebase';
+import { CharacterCard, GameScene } from '@/lib/types';
 import { sfx } from '@/lib/sfx';
 import { X, ShieldCheck, CloudUpload, AlertCircle, CheckCircle2 } from 'lucide-react';
 
@@ -9,9 +15,12 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   user: User | null;
+  character?: CharacterCard;
+  scene?: GameScene;
+  transcript?: { sender: string; text: string }[];
 }
 
-export function DriveBackupDrawer({ isOpen, onClose, user }: Props) {
+export function DriveBackupDrawer({ isOpen, onClose, user, character, scene, transcript }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [successFileId, setSuccessFileId] = useState<string | null>(null);
@@ -28,25 +37,36 @@ export function DriveBackupDrawer({ isOpen, onClose, user }: Props) {
     setUploading(true);
     setError(null);
     try {
-      const token = await user.getIdToken();
+      let token = getDriveAccessToken();
+      if (!token) {
+        token = await authorizeGoogleDrive();
+      }
+
       const backupData = {
         app: 'PersonaLive RPG Studio',
         timestamp: Date.now(),
         version: '1.0.0',
-        note: 'User role-play session backup'
+        activeCharacter: character || null,
+        activeScene: scene || null,
+        transcript: transcript || [],
       };
 
       const res = await fetch('/api/drive', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          'Authorization': `Bearer ${token}`,
         },
         body: JSON.stringify({
           filename: `PersonaLive_Backup_${new Date().toISOString().slice(0, 10)}.json`,
-          content: backupData
-        })
+          content: backupData,
+        }),
       });
+
+      if (res.status === 401) {
+        clearDriveAccessToken();
+        throw new Error('Google Drive token expired. Click Back Up again to re-authorize.');
+      }
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Backup failed');
@@ -94,7 +114,7 @@ export function DriveBackupDrawer({ isOpen, onClose, user }: Props) {
             <div className="flex items-center justify-center gap-3 pt-4">
               <button
                 onClick={() => setConfirming(false)}
-                className="bg-zinc-800 hover:bg-zinc-750 text-zinc-300 px-5 py-2.5 rounded-xl text-xs font-semibold transition"
+                className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-5 py-2.5 rounded-xl text-xs font-semibold transition"
               >
                 Cancel
               </button>
@@ -123,7 +143,7 @@ export function DriveBackupDrawer({ isOpen, onClose, user }: Props) {
           <div className="py-6 space-y-6">
             <CloudUpload className="w-12 h-12 text-indigo-400 mx-auto animate-pulse" />
             <p className="text-xs text-zinc-300 leading-relaxed">
-              Securely save your character vault, session transcripts, and affinity gauges directly to your private Google Drive folder.
+              Securely save your active character, scene, and session transcript directly to your Google Drive.
             </p>
             <button
               onClick={() => { sfx.playClick(); setConfirming(true); }}
@@ -134,7 +154,7 @@ export function DriveBackupDrawer({ isOpen, onClose, user }: Props) {
           </div>
         )}
 
-        {error && <p className="text-xs text-rose-500 mt-4">{error}</p>}
+        {error && <p className="text-xs text-rose-400 mt-4">{error}</p>}
       </div>
     </div>
   );

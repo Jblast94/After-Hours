@@ -5,7 +5,8 @@ import { PRESET_CHARACTERS, PRESET_SCENES } from '@/lib/presets';
 import { sfx } from '@/lib/sfx';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { User } from '@/lib/firebase';
-import { Sparkles, Users, Mic, Video, ShieldCheck, FolderUp, ArrowRight } from 'lucide-react';
+import { Sparkles, Users, Mic, Video, ShieldCheck, ArrowRight } from 'lucide-react';
+import cafeDuskScene from '@/src/assets/images/scene_cafe_dusk_1795948638990.jpg';
 
 interface Props {
   user: User | null;
@@ -29,10 +30,9 @@ export function TitleScreen({
       {/* Background Cinematic Backdrop */}
       <div className="absolute inset-0 z-0 opacity-30 pointer-events-none">
         <img
-          src="https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&q=80&w=1600"
-          alt="Backdrop"
-          className="w-full h-full object-cover filter blur-sm scale-105 animate-pulse"
-          style={{ animationDuration: '10s' }}
+          src={cafeDuskScene.src}
+          alt="Cinematic evening cafe backdrop"
+          className="w-full h-full object-cover filter blur-sm scale-105"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/80 to-transparent" />
       </div>

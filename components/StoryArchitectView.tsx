@@ -4,7 +4,8 @@ import { useState, useRef, useEffect } from 'react';
 import { CharacterCard, GameScene } from '@/lib/types';
 import { PRESET_SCENES } from '@/lib/presets';
 import { sfx } from '@/lib/sfx';
-import { Sparkles, ArrowLeft, Send, CheckCircle2, User, Mic } from 'lucide-react';
+import { Sparkles, ArrowLeft, Send, CheckCircle2, User } from 'lucide-react';
+import defaultPortrait from '@/src/assets/images/portrait_elena_vance_1795948640089.jpg';
 
 interface Props {
   onBack: () => void;
@@ -20,6 +21,7 @@ export function StoryArchitectView({ onBack, onCharacterCreated }: Props) {
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [generatedCard, setGeneratedCard] = useState<CharacterCard | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -32,6 +34,7 @@ export function StoryArchitectView({ onBack, onCharacterCreated }: Props) {
     sfx.playClick();
     const userText = input.trim();
     setInput('');
+    setError(null);
     const newMsgs = [...messages, { sender: 'user' as const, text: userText }];
     setMessages(newMsgs);
     setLoading(true);
@@ -43,28 +46,35 @@ export function StoryArchitectView({ onBack, onCharacterCreated }: Props) {
         body: JSON.stringify({ messages: newMsgs, userMessage: userText })
       });
       const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Story Architect request failed.');
+      }
       const reply = data.reply || 'Let us refine this further.';
       setMessages([...newMsgs, { sender: 'architect', text: reply }]);
       sfx.playChime();
 
       // Check if architect generated a character summary
       if (reply.toLowerCase().includes('name:') && reply.toLowerCase().includes('tagline:')) {
-        // Parse basic details
         const nameMatch = reply.match(/Name:\s*([^\n]+)/i);
         const taglineMatch = reply.match(/Tagline:\s*([^\n]+)/i);
         const descMatch = reply.match(/(?:Description|Persona):\s*([^\n]+)/i);
+        const personalityMatch = reply.match(/Personality:\s*([^\n]+)/i);
         const scenarioMatch = reply.match(/Scenario:\s*([^\n]+)/i);
+        const firstMsgMatch = reply.match(/First Message:\s*([^\n]+)/i);
+        const voiceMatch = reply.match(/Voice Name:\s*([A-Za-z]+)/i);
+
+        const clean = (val?: string) => (val ? val.replace(/^\*\*|\*\*$/g, '').trim() : '');
 
         const newChar: CharacterCard = {
           id: 'custom-' + Math.random().toString(36).substring(2, 9),
-          name: nameMatch ? nameMatch[1].trim() : 'Custom Character',
-          tagline: taglineMatch ? taglineMatch[1].trim() : 'Architectural Creation',
-          description: descMatch ? descMatch[1].trim() : 'A complex persona crafted by the Story Architect.',
-          personality: 'Nuanced, realistic, highly responsive.',
-          firstMessage: 'I have been waiting for this moment. Let us see where this leads.',
-          scenario: scenarioMatch ? scenarioMatch[1].trim() : 'An intimate dramatic encounter.',
-          avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=800',
-          voiceName: 'Puck',
+          name: clean(nameMatch?.[1]) || 'Custom Character',
+          tagline: clean(taglineMatch?.[1]) || 'Architectural Creation',
+          description: clean(descMatch?.[1]) || 'A complex persona crafted by the Story Architect.',
+          personality: clean(personalityMatch?.[1]) || 'Nuanced, realistic, highly responsive.',
+          firstMessage: clean(firstMsgMatch?.[1]) || 'I have been waiting for this moment. Let us see where this leads.',
+          scenario: clean(scenarioMatch?.[1]) || 'An intimate dramatic encounter.',
+          avatarUrl: defaultPortrait.src,
+          voiceName: clean(voiceMatch?.[1]) || 'Aoede',
           relationship: 50,
           tags: ['Custom', 'Architect']
         };
@@ -72,6 +82,7 @@ export function StoryArchitectView({ onBack, onCharacterCreated }: Props) {
       }
     } catch (err) {
       console.error(err);
+      setError(err instanceof Error ? err.message : 'Unable to reach Story Architect.');
     } finally {
       setLoading(false);
     }
@@ -155,6 +166,9 @@ export function StoryArchitectView({ onBack, onCharacterCreated }: Props) {
 
       {/* Input Footer */}
       <footer className="max-w-3xl mx-auto w-full px-6 py-4 border-t border-zinc-900 bg-zinc-950/80 backdrop-blur-md">
+        {error && (
+          <p className="text-xs text-rose-400 mb-2">{error}</p>
+        )}
         <div className="flex items-center gap-3">
           <input
             type="text"
