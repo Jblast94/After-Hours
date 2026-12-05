@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { CharacterCard, GameScene } from '@/lib/types';
 import { PRESET_CHARACTERS, PRESET_SCENES } from '@/lib/presets';
 import { User, subscribeToAuth, testFirestoreConnection } from '@/lib/firebase';
+import { saveCharacterCard } from '@/lib/storage';
 import { TitleScreen } from '@/components/TitleScreen';
 import { StoryArchitectView } from '@/components/StoryArchitectView';
 import { LiveDramaStage } from '@/components/LiveDramaStage';
@@ -43,6 +44,14 @@ export default function Page() {
     setView('stage');
   }, []);
 
+  const handleCharacterCreated = useCallback(
+    (char: CharacterCard, scene: GameScene) => {
+      void saveCharacterCard(char).catch(() => {});
+      handleSelectCharacter(char, scene);
+    },
+    [handleSelectCharacter]
+  );
+
   const handleTranscriptChange = useCallback((entries: { sender: string; text: string }[]) => {
     setLiveTranscript(entries);
   }, []);
@@ -64,7 +73,7 @@ export default function Page() {
         {view === 'architect' && (
           <StoryArchitectView
             onBack={() => setView('title')}
-            onCharacterCreated={(char, scene) => handleSelectCharacter(char, scene)}
+            onCharacterCreated={handleCharacterCreated}
           />
         )}
 

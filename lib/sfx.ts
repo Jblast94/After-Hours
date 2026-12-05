@@ -126,6 +126,13 @@ class SoundEngine {
       });
     } catch {}
   }
+  public playClick() {
+    this.playTap();
+  }
+
+  public playChime() {
+    this.playCommandConfirm();
+  }
 }
 
 export const sfx = new SoundEngine();

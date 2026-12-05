@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { CharacterCard, GameScene } from '@/lib/types';
 import { PRESET_CHARACTERS, PRESET_SCENES } from '@/lib/presets';
 import { parseCharacterCardFile } from '@/lib/card-codec';
+import { loadSavedCharacters, saveCharacterCard, deleteCharacterCard } from '@/lib/storage';
 import { sfx } from '@/lib/sfx';
 import { X, Upload, Users, Trash2, ArrowRight } from 'lucide-react';
 
@@ -18,6 +19,24 @@ export function CharacterVaultDrawer({ isOpen, onClose, onSelectCharacter }: Pro
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    void loadSavedCharacters()
+      .then((saved) => {
+        if (cancelled || saved.length === 0) return;
+        const presetIds = new Set(PRESET_CHARACTERS.map((p) => p.id));
+        const customOnly = saved.filter((c) => !presetIds.has(c.id));
+        setCharacters([...customOnly, ...PRESET_CHARACTERS]);
+      })
+      .catch(() => {
+        // Signed-out or offline: keep in-memory roster
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -29,7 +48,8 @@ export function CharacterVaultDrawer({ isOpen, onClose, onSelectCharacter }: Pro
 
     try {
       const newChar = await parseCharacterCardFile(file);
-      setCharacters(prev => [newChar, ...prev]);
+      setCharacters((prev) => [newChar, ...prev]);
+      void saveCharacterCard(newChar).catch(() => {});
       sfx.playChime();
     } catch (err) {
       setError((err as Error).message);
@@ -41,7 +61,8 @@ export function CharacterVaultDrawer({ isOpen, onClose, onSelectCharacter }: Pro
   const handleDelete = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     sfx.playClick();
-    setCharacters(prev => prev.filter(c => c.id !== id));
+    setCharacters((prev) => prev.filter((c) => c.id !== id));
+    void deleteCharacterCard(id).catch(() => {});
   };
 
   return (
@@ -68,7 +89,7 @@ export function CharacterVaultDrawer({ isOpen, onClose, onSelectCharacter }: Pro
           <label className="flex flex-col items-center justify-center border-2 border-dashed border-zinc-700 hover:border-rose-500 rounded-2xl p-6 cursor-pointer bg-zinc-950/40 transition group">
             <Upload className="w-8 h-8 text-zinc-400 group-hover:text-rose-400 mb-2 transition" />
             <span className="text-sm font-medium text-zinc-200 group-hover:text-white">Drop V2 Character Card PNG or JSON here</span>
-            <span className="text-xs text-zinc-500 mt-1">Supports TavernAI V2 PNG metadata specs</span>
+            <span className="text-xs text-zinc-500 mt-1">Supports TavernAI V2/V3 PNG metadata specs</span>
             <input type="file" accept=".png,.json" onChange={handleFileUpload} className="hidden" />
           </label>
           {uploading && <p className="text-xs text-rose-400 text-center mt-2">Decoding character card...</p>}
@@ -81,6 +102,7 @@ export function CharacterVaultDrawer({ isOpen, onClose, onSelectCharacter }: Pro
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {characters.map((char, idx) => {
               const scene = PRESET_SCENES[idx % PRESET_SCENES.length];
+              const isCustom = char.id.startsWith('imported-') || char.id.startsWith('custom-');
               return (
                 <div
                   key={char.id}
@@ -91,7 +113,7 @@ export function CharacterVaultDrawer({ isOpen, onClose, onSelectCharacter }: Pro
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between mb-1">
                       <h5 className="font-bold text-white group-hover:text-rose-400 transition truncate">{char.name}</h5>
-                      {char.id.startsWith('imported-') && (
+                      {isCustom && (
                         <button onClick={(e) => handleDelete(char.id, e)} className="text-zinc-500 hover:text-rose-400 transition p-1">
                           <Trash2 className="w-4 h-4" />
                         </button>

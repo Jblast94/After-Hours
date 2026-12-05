@@ -1,0 +1,22 @@
+services:
+  personalive:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_BACKEND_PROVIDER: ${NEXT_PUBLIC_BACKEND_PROVIDER:-firebase}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+    container_name: personalive-rpg-studio
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+    # Enables connecting to a local Supabase instance running on the host machine
+    # via http://host.docker.internal:54321
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { JournalEntry, CharacterCard } from '@/lib/types';
+import { loadSavedJournalEntries, saveJournalEntry } from '@/lib/storage';
 import { sfx } from '@/lib/sfx';
 import { X, Sparkles, BookOpen } from 'lucide-react';
 
@@ -15,6 +16,24 @@ interface Props {
 export function TranscriptJournalDrawer({ isOpen, onClose, transcript, character }: Props) {
   const [journal, setJournal] = useState<JournalEntry[]>([]);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    void loadSavedJournalEntries(character.id)
+      .then((saved) => {
+        if (cancelled || saved.length === 0) return;
+        setJournal((prev) => {
+          const existingIds = new Set(prev.map((j) => j.id));
+          const merged = [...prev, ...saved.filter((s) => !existingIds.has(s.id))];
+          return merged.sort((a, b) => b.timestamp - a.timestamp);
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, character.id]);
 
   if (!isOpen) return null;
 
@@ -37,6 +56,7 @@ export function TranscriptJournalDrawer({ isOpen, onClose, transcript, character
         sceneTitle: 'Current Stage'
       };
       setJournal(prev => [newEntry, ...prev]);
+      void saveJournalEntry(newEntry, character.name, transcript).catch(() => {});
       sfx.playChime();
     } catch (err) {
       console.error(err);
